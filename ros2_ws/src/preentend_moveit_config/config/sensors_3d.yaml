@@ -6,7 +6,7 @@ sensors:
 robot_1_camera:
   sensor_plugin: occupancy_map_monitor/PointCloudOctomapUpdater
   point_cloud_topic: /robot_1/camera/depth/points
-  max_range: 5.0
+  max_range: 10.0
   point_subsample: 8
   padding_offset: 0.05
   padding_scale: 1.0
@@ -15,7 +15,7 @@ robot_1_camera:
 robot_2_camera:
   sensor_plugin: occupancy_map_monitor/PointCloudOctomapUpdater
   point_cloud_topic: /robot_2/camera/depth/points
-  max_range: 5.0
+  max_range: 10.0
   point_subsample: 8
   padding_offset: 0.05
   padding_scale: 1.0
