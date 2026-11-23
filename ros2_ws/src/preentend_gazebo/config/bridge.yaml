@@ -3,65 +3,261 @@
   ros_type_name: rosgraph_msgs/msg/Clock
   gz_type_name: gz.msgs.Clock
   direction: GZ_TO_ROS
-- ros_topic_name: /robot_1/camera/color/image
-  gz_topic_name: /robot_1/camera/color/image
+- ros_topic_name: /camera/robot_1/color/image
+  gz_topic_name: /camera/robot_1/color/image
   ros_type_name: sensor_msgs/msg/Image
   gz_type_name: gz.msgs.Image
   direction: GZ_TO_ROS
   qos_profile: SENSOR_DATA
-- ros_topic_name: /robot_1/camera/color/camera_info
-  gz_topic_name: /robot_1/camera/color/camera_info
+- ros_topic_name: /camera/robot_1/color/camera_info
+  gz_topic_name: /camera/robot_1/color/camera_info
   ros_type_name: sensor_msgs/msg/CameraInfo
   gz_type_name: gz.msgs.CameraInfo
   direction: GZ_TO_ROS
   qos_profile: SENSOR_DATA
-- ros_topic_name: /robot_1/camera/depth
-  gz_topic_name: /robot_1/camera/depth
+- ros_topic_name: /camera/robot_1/right/image
+  gz_topic_name: /camera/robot_1/right/image
   ros_type_name: sensor_msgs/msg/Image
   gz_type_name: gz.msgs.Image
   direction: GZ_TO_ROS
   qos_profile: SENSOR_DATA
-- ros_topic_name: /robot_1/camera/depth/camera_info
-  gz_topic_name: /robot_1/camera/depth/camera_info
+- ros_topic_name: /camera/robot_1/right/camera_info
+  gz_topic_name: /camera/robot_1/right/camera_info
   ros_type_name: sensor_msgs/msg/CameraInfo
   gz_type_name: gz.msgs.CameraInfo
   direction: GZ_TO_ROS
   qos_profile: SENSOR_DATA
-- ros_topic_name: /robot_1/camera/depth/points
-  gz_topic_name: /robot_1/camera/depth/points
+- ros_topic_name: /camera/robot_1/depth
+  gz_topic_name: /camera/robot_1/depth
+  ros_type_name: sensor_msgs/msg/Image
+  gz_type_name: gz.msgs.Image
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/robot_1/depth/camera_info
+  gz_topic_name: /camera/robot_1/depth/camera_info
+  ros_type_name: sensor_msgs/msg/CameraInfo
+  gz_type_name: gz.msgs.CameraInfo
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/robot_1/depth/points
+  gz_topic_name: /camera/robot_1/depth/points
   ros_type_name: sensor_msgs/msg/PointCloud2
   gz_type_name: gz.msgs.PointCloudPacked
   direction: GZ_TO_ROS
   qos_profile: SENSOR_DATA
   frame_id: robot_1_camera_depth_frame
-- ros_topic_name: /robot_2/camera/color/image
-  gz_topic_name: /robot_2/camera/color/image
+- ros_topic_name: /camera/robot_2/color/image
+  gz_topic_name: /camera/robot_2/color/image
   ros_type_name: sensor_msgs/msg/Image
   gz_type_name: gz.msgs.Image
   direction: GZ_TO_ROS
   qos_profile: SENSOR_DATA
-- ros_topic_name: /robot_2/camera/color/camera_info
-  gz_topic_name: /robot_2/camera/color/camera_info
+- ros_topic_name: /camera/robot_2/color/camera_info
+  gz_topic_name: /camera/robot_2/color/camera_info
   ros_type_name: sensor_msgs/msg/CameraInfo
   gz_type_name: gz.msgs.CameraInfo
   direction: GZ_TO_ROS
   qos_profile: SENSOR_DATA
-- ros_topic_name: /robot_2/camera/depth
-  gz_topic_name: /robot_2/camera/depth
+- ros_topic_name: /camera/robot_2/right/image
+  gz_topic_name: /camera/robot_2/right/image
   ros_type_name: sensor_msgs/msg/Image
   gz_type_name: gz.msgs.Image
   direction: GZ_TO_ROS
   qos_profile: SENSOR_DATA
-- ros_topic_name: /robot_2/camera/depth/camera_info
-  gz_topic_name: /robot_2/camera/depth/camera_info
+- ros_topic_name: /camera/robot_2/right/camera_info
+  gz_topic_name: /camera/robot_2/right/camera_info
   ros_type_name: sensor_msgs/msg/CameraInfo
   gz_type_name: gz.msgs.CameraInfo
   direction: GZ_TO_ROS
   qos_profile: SENSOR_DATA
-- ros_topic_name: /robot_2/camera/depth/points
-  gz_topic_name: /robot_2/camera/depth/points
+- ros_topic_name: /camera/robot_2/depth
+  gz_topic_name: /camera/robot_2/depth
+  ros_type_name: sensor_msgs/msg/Image
+  gz_type_name: gz.msgs.Image
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/robot_2/depth/camera_info
+  gz_topic_name: /camera/robot_2/depth/camera_info
+  ros_type_name: sensor_msgs/msg/CameraInfo
+  gz_type_name: gz.msgs.CameraInfo
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/robot_2/depth/points
+  gz_topic_name: /camera/robot_2/depth/points
   ros_type_name: sensor_msgs/msg/PointCloud2
   gz_type_name: gz.msgs.PointCloudPacked
   direction: GZ_TO_ROS
   qos_profile: SENSOR_DATA
   frame_id: robot_2_camera_depth_frame
+- ros_topic_name: /camera/front_left/color/image
+  gz_topic_name: /camera/front_left/color/image
+  ros_type_name: sensor_msgs/msg/Image
+  gz_type_name: gz.msgs.Image
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/front_left/color/camera_info
+  gz_topic_name: /camera/front_left/color/camera_info
+  ros_type_name: sensor_msgs/msg/CameraInfo
+  gz_type_name: gz.msgs.CameraInfo
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/front_left/right/image
+  gz_topic_name: /camera/front_left/right/image
+  ros_type_name: sensor_msgs/msg/Image
+  gz_type_name: gz.msgs.Image
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/front_left/right/camera_info
+  gz_topic_name: /camera/front_left/right/camera_info
+  ros_type_name: sensor_msgs/msg/CameraInfo
+  gz_type_name: gz.msgs.CameraInfo
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/front_left/depth
+  gz_topic_name: /camera/front_left/depth
+  ros_type_name: sensor_msgs/msg/Image
+  gz_type_name: gz.msgs.Image
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/front_left/depth/camera_info
+  gz_topic_name: /camera/front_left/depth/camera_info
+  ros_type_name: sensor_msgs/msg/CameraInfo
+  gz_type_name: gz.msgs.CameraInfo
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/front_left/depth/points
+  gz_topic_name: /camera/front_left/depth/points
+  ros_type_name: sensor_msgs/msg/PointCloud2
+  gz_type_name: gz.msgs.PointCloudPacked
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+  frame_id: wall_front_camera_depth_frame
+- ros_topic_name: /camera/front_right/color/image
+  gz_topic_name: /camera/front_right/color/image
+  ros_type_name: sensor_msgs/msg/Image
+  gz_type_name: gz.msgs.Image
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/front_right/color/camera_info
+  gz_topic_name: /camera/front_right/color/camera_info
+  ros_type_name: sensor_msgs/msg/CameraInfo
+  gz_type_name: gz.msgs.CameraInfo
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/front_right/right/image
+  gz_topic_name: /camera/front_right/right/image
+  ros_type_name: sensor_msgs/msg/Image
+  gz_type_name: gz.msgs.Image
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/front_right/right/camera_info
+  gz_topic_name: /camera/front_right/right/camera_info
+  ros_type_name: sensor_msgs/msg/CameraInfo
+  gz_type_name: gz.msgs.CameraInfo
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/front_right/depth
+  gz_topic_name: /camera/front_right/depth
+  ros_type_name: sensor_msgs/msg/Image
+  gz_type_name: gz.msgs.Image
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/front_right/depth/camera_info
+  gz_topic_name: /camera/front_right/depth/camera_info
+  ros_type_name: sensor_msgs/msg/CameraInfo
+  gz_type_name: gz.msgs.CameraInfo
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/front_right/depth/points
+  gz_topic_name: /camera/front_right/depth/points
+  ros_type_name: sensor_msgs/msg/PointCloud2
+  gz_type_name: gz.msgs.PointCloudPacked
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+  frame_id: wall_rear_camera_depth_frame
+- ros_topic_name: /camera/rear_left/color/image
+  gz_topic_name: /camera/rear_left/color/image
+  ros_type_name: sensor_msgs/msg/Image
+  gz_type_name: gz.msgs.Image
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/rear_left/color/camera_info
+  gz_topic_name: /camera/rear_left/color/camera_info
+  ros_type_name: sensor_msgs/msg/CameraInfo
+  gz_type_name: gz.msgs.CameraInfo
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/rear_left/right/image
+  gz_topic_name: /camera/rear_left/right/image
+  ros_type_name: sensor_msgs/msg/Image
+  gz_type_name: gz.msgs.Image
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/rear_left/right/camera_info
+  gz_topic_name: /camera/rear_left/right/camera_info
+  ros_type_name: sensor_msgs/msg/CameraInfo
+  gz_type_name: gz.msgs.CameraInfo
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/rear_left/depth
+  gz_topic_name: /camera/rear_left/depth
+  ros_type_name: sensor_msgs/msg/Image
+  gz_type_name: gz.msgs.Image
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/rear_left/depth/camera_info
+  gz_topic_name: /camera/rear_left/depth/camera_info
+  ros_type_name: sensor_msgs/msg/CameraInfo
+  gz_type_name: gz.msgs.CameraInfo
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/rear_left/depth/points
+  gz_topic_name: /camera/rear_left/depth/points
+  ros_type_name: sensor_msgs/msg/PointCloud2
+  gz_type_name: gz.msgs.PointCloudPacked
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+  frame_id: wall_left_camera_depth_frame
+- ros_topic_name: /camera/rear_right/color/image
+  gz_topic_name: /camera/rear_right/color/image
+  ros_type_name: sensor_msgs/msg/Image
+  gz_type_name: gz.msgs.Image
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/rear_right/color/camera_info
+  gz_topic_name: /camera/rear_right/color/camera_info
+  ros_type_name: sensor_msgs/msg/CameraInfo
+  gz_type_name: gz.msgs.CameraInfo
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/rear_right/right/image
+  gz_topic_name: /camera/rear_right/right/image
+  ros_type_name: sensor_msgs/msg/Image
+  gz_type_name: gz.msgs.Image
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/rear_right/right/camera_info
+  gz_topic_name: /camera/rear_right/right/camera_info
+  ros_type_name: sensor_msgs/msg/CameraInfo
+  gz_type_name: gz.msgs.CameraInfo
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/rear_right/depth
+  gz_topic_name: /camera/rear_right/depth
+  ros_type_name: sensor_msgs/msg/Image
+  gz_type_name: gz.msgs.Image
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/rear_right/depth/camera_info
+  gz_topic_name: /camera/rear_right/depth/camera_info
+  ros_type_name: sensor_msgs/msg/CameraInfo
+  gz_type_name: gz.msgs.CameraInfo
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+- ros_topic_name: /camera/rear_right/depth/points
+  gz_topic_name: /camera/rear_right/depth/points
+  ros_type_name: sensor_msgs/msg/PointCloud2
+  gz_type_name: gz.msgs.PointCloudPacked
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+  frame_id: wall_right_camera_depth_frame

@@ -10,9 +10,11 @@ from launch.actions import (
     DeclareLaunchArgument,
     IncludeLaunchDescription,
     OpaqueFunction,
+    RegisterEventHandler,
     SetEnvironmentVariable,
 )
 from launch.conditions import IfCondition
+from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
@@ -38,7 +40,9 @@ def _gazebo(context):
     ]
 
 
-def generate_launch_description():
+def _setup(context):
+    sensors = LaunchConfiguration("sensors").perform(context)
+    sensors_file = {"robot": "config/sensors_3d.yaml", "wall": "config/sensors_3d_wall.yaml"}[sensors]
     description_share = Path(get_package_share_directory("preentend_description"))
     control_share = Path(get_package_share_directory("preentend_ros2_control"))
     gazebo_share = Path(get_package_share_directory("preentend_gazebo"))
@@ -57,7 +61,7 @@ def generate_launch_description():
             default_planning_pipeline="ompl",
         )
         .trajectory_execution(file_path="config/moveit_controllers.yaml")
-        .sensors_3d(file_path="config/sensors_3d.yaml")
+        .sensors_3d(file_path=sensors_file)
         .to_moveit_configs()
     )
     sim_time = {"use_sim_time": True}
@@ -68,9 +72,32 @@ def generate_launch_description():
         for prefix in os.environ.get("AMENT_PREFIX_PATH", "").split(os.pathsep)
         if prefix
     )
+    spawn_robot = Node(
+        package="ros_gz_sim",
+        executable="create",
+        arguments=[
+            "-world",
+            "preentend_world",
+            "-topic",
+            "/robot_description",
+            "-name",
+            "preentend",
+        ],
+        output="screen",
+    )
+    rviz = Node(
+        package="rviz2",
+        executable="rviz2",
+        arguments=["-d", str(bringup_share / "rviz" / "moveit_gazebo.rviz")],
+        parameters=parameters,
+        output="screen",
+    )
     nodes = [
-        DeclareLaunchArgument(
-            "headless", default_value="false", description="Run Gazebo without its GUI"
+        RegisterEventHandler(
+            OnProcessExit(
+                target_action=spawn_robot,
+                on_exit=lambda event, context: [rviz] if event.returncode == 0 else [],
+            )
         ),
         SetEnvironmentVariable(
             "GZ_SIM_RESOURCE_PATH", os.pathsep.join(filter(None, resource_paths))
@@ -82,19 +109,7 @@ def generate_launch_description():
             parameters=[config.robot_description, sim_time],
             output="screen",
         ),
-        Node(
-            package="ros_gz_sim",
-            executable="create",
-            arguments=[
-                "-world",
-                "preentend_world",
-                "-topic",
-                "/robot_description",
-                "-name",
-                "preentend",
-            ],
-            output="screen",
-        ),
+        spawn_robot,
         Node(
             package="ros_gz_bridge",
             executable="parameter_bridge",
@@ -105,15 +120,13 @@ def generate_launch_description():
             output="screen",
         ),
         Node(
-            package="moveit_ros_move_group",
-            executable="move_group",
-            parameters=parameters,
+            package="rqt_image_view",
+            executable="rqt_image_view",
             output="screen",
         ),
         Node(
-            package="rviz2",
-            executable="rviz2",
-             arguments=["-d", str(bringup_share / "rviz" / "moveit_gazebo.rviz")],
+            package="moveit_ros_move_group",
+            executable="move_group",
             parameters=parameters,
             output="screen",
         ),
@@ -141,4 +154,21 @@ def generate_launch_description():
                 ],
             )
         )
-    return LaunchDescription(nodes)
+    return nodes
+
+
+def generate_launch_description():
+    return LaunchDescription(
+        [
+            DeclareLaunchArgument(
+                "headless", default_value="true", description="Run Gazebo without its GUI"
+            ),
+            DeclareLaunchArgument(
+                "sensors",
+                default_value="robot",
+                choices=["robot", "wall"],
+                description="Cameras used for the MoveIt occupancy map",
+            ),
+            OpaqueFunction(function=_setup),
+        ]
+    )

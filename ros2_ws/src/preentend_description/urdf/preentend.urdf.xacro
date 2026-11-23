@@ -8,70 +8,32 @@
   <xacro:arg name="travel" default="6.0" />
 
   <!-- Interior enclosure dimensions in meters: X length, Y width, Z height. -->
-  <xacro:arg name="enclosure_length" default="8.0" />
-  <xacro:arg name="enclosure_width" default="6.0" />
-  <xacro:arg name="enclosure_height" default="3.0" />
-  <xacro:property name="length" value="$(arg enclosure_length)" />
-  <xacro:property name="width" value="$(arg enclosure_width)" />
-  <xacro:property name="height" value="$(arg enclosure_height)" />
-  <xacro:property name="wall_thickness" value="0.02" />
+  <xacro:arg name="enclosure_length" default="7.0" />
+  <xacro:arg name="enclosure_width" default="5.0" />
+  <xacro:arg name="enclosure_height" default="2.0" />
 
-  <xacro:arg name="robot_arm_camera_update_rate" default="15" />
-  <xacro:arg name="robot_arm_camera_color_width" default="1280" />
-  <xacro:arg name="robot_arm_camera_color_height" default="720" />
-  <xacro:arg name="robot_arm_camera_depth_width" default="640" />
-  <xacro:arg name="robot_arm_camera_depth_height" default="480" />
+  <xacro:arg name="camera_update_rate" default="15" />
+  <xacro:arg name="camera_color_width" default="1280" />
+  <xacro:arg name="camera_color_height" default="720" />
+  <xacro:arg name="camera_depth_width" default="672" />
+  <xacro:arg name="camera_depth_height" default="376" />
 
+  <xacro:include filename="components/enclosure_macro.xacro" />
   <xacro:include filename="preentend_macro.urdf.xacro" />
   <xacro:include filename="preentend_macro.ros2_control.xacro" />
   <xacro:include filename="preentend_macro.gazebo.xacro" />
 
   <link name="base_link" />
 
-  <!-- The bottom top surface is at base_link Z=0; the open box extends upward. -->
-  <xacro:macro name="enclosure_wall" params="name size">
-    <link name="${name}_wall">
-      <visual>
-        <geometry><box size="${size}" /></geometry>
-        <material name="enclosure_material"><color rgba="0.5 0.5 0.5 0" /></material>
-      </visual>
-      <collision><geometry><box size="${size}" /></geometry></collision>
-    </link>
-  </xacro:macro>
-
-  <xacro:enclosure_wall name="bottom" size="${length + 2 * wall_thickness} ${width + 2 * wall_thickness} ${wall_thickness}" />
-  <joint name="bottom_wall_joint" type="fixed">
-    <parent link="base_link" /><child link="bottom_wall" />
-    <origin xyz="0 0 ${-wall_thickness / 2}" />
-  </joint>
-
-  <xacro:enclosure_wall name="left" size="${length} ${wall_thickness} ${height}" />
-  <xacro:enclosure_wall name="right" size="${length} ${wall_thickness} ${height}" />
-  <xacro:enclosure_wall name="front" size="${wall_thickness} ${width + 2 * wall_thickness} ${height}" />
-  <xacro:enclosure_wall name="rear" size="${wall_thickness} ${width + 2 * wall_thickness} ${height}" />
-  <joint name="left_wall_joint" type="fixed">
-    <parent link="bottom_wall" /><child link="left_wall" />
-    <origin xyz="0 ${(width + wall_thickness) / 2} ${(height + wall_thickness) / 2}" />
-  </joint>
-  <joint name="right_wall_joint" type="fixed">
-    <parent link="bottom_wall" /><child link="right_wall" />
-    <origin xyz="0 ${-(width + wall_thickness) / 2} ${(height + wall_thickness) / 2}" />
-  </joint>
-  <joint name="front_wall_joint" type="fixed">
-    <parent link="bottom_wall" /><child link="front_wall" />
-    <origin xyz="${(length + wall_thickness) / 2} 0 ${(height + wall_thickness) / 2}" />
-  </joint>
-  <joint name="rear_wall_joint" type="fixed">
-    <parent link="bottom_wall" /><child link="rear_wall" />
-    <origin xyz="${-(length + wall_thickness) / 2} 0 ${(height + wall_thickness) / 2}" />
-  </joint>
+  <xacro:enclosure parent="base_link" length="$(arg enclosure_length)" width="$(arg enclosure_width)"
+             height="$(arg enclosure_height)" wall_thickness="0.01" />
 
   <xacro:preentend_urdf parent="base_link" separation="$(arg separation)" travel="$(arg travel)" />
   <xacro:preentend_ros2_control mode="$(arg mode)" />
   <xacro:if value="${'$(arg mode)' == 'gazebo'}">
     <xacro:preentend_gazebo controllers_file="$(arg controllers_file)"
-      robot_update_rate="$(arg robot_arm_camera_update_rate)"
-      robot_color_width="$(arg robot_arm_camera_color_width)" robot_color_height="$(arg robot_arm_camera_color_height)"
-      robot_depth_width="$(arg robot_arm_camera_depth_width)" robot_depth_height="$(arg robot_arm_camera_depth_height)" />
+      update_rate="$(arg camera_update_rate)"
+      color_width="$(arg camera_color_width)" color_height="$(arg camera_color_height)"
+      depth_width="$(arg camera_depth_width)" depth_height="$(arg camera_depth_height)" />
   </xacro:if>
 </robot>

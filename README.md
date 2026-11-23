@@ -100,3 +100,19 @@ Use `--car <model>` with launch command to specify car model.
 - [x] Add RGB-D camera support.
 - [x] Add variety of car models.
 - [ ] Add washing bay geometry.
+
+### Fused camera point cloud
+
+With MoveIt Gazebo running, start the perception node in another terminal:
+
+```bash
+ros2 launch preentend_perception point_cloud_fusion.launch.py
+```
+
+It combines the two MoveIt filtered camera clouds and publishes
+`/perception/fused_points` in `base_link`. Both clouds must arrive within
+`sync_slop` seconds (default `0.2`), and transforms must be available at their
+capture times. Set `target_frame`, `sync_slop`, or `use_sim_time` as launch
+arguments to change those defaults.
+The fused cloud is downsampled to one point per voxel; set `voxel_size` to
+change the default edge length of 0.05 meters.
