@@ -26,12 +26,21 @@ robot_1_controller:
       - robot_1_link_5_joint
       - robot_1_link_6_joint
     command_interfaces:
-      - velocity
       - position
     state_interfaces:
       - position
       - velocity
     allow_nonzero_velocity_at_trajectory_end: true
+    constraints:
+      goal_time: 3.0
+      stopped_velocity_tolerance: 0.05
+      robot_1_ea_track_link_joint: {goal: 0.02}
+      robot_1_link_1_joint: {goal: 0.02}
+      robot_1_link_2_joint: {goal: 0.02}
+      robot_1_link_3_joint: {goal: 0.02}
+      robot_1_link_4_joint: {goal: 0.02}
+      robot_1_link_5_joint: {goal: 0.02}
+      robot_1_link_6_joint: {goal: 0.02}
 
 robot_2_controller:
   ros__parameters:
@@ -44,12 +53,21 @@ robot_2_controller:
       - robot_2_link_5_joint
       - robot_2_link_6_joint
     command_interfaces:
-      - velocity
       - position
     state_interfaces:
       - position
       - velocity
     allow_nonzero_velocity_at_trajectory_end: true
+    constraints:
+      goal_time: 3.0
+      stopped_velocity_tolerance: 0.05
+      robot_2_ea_track_link_joint: {goal: 0.02}
+      robot_2_link_1_joint: {goal: 0.02}
+      robot_2_link_2_joint: {goal: 0.02}
+      robot_2_link_3_joint: {goal: 0.02}
+      robot_2_link_4_joint: {goal: 0.02}
+      robot_2_link_5_joint: {goal: 0.02}
+      robot_2_link_6_joint: {goal: 0.02}
 
 robots_controller:
   ros__parameters:
@@ -69,9 +87,26 @@ robots_controller:
       - robot_2_link_5_joint
       - robot_2_link_6_joint
     command_interfaces:
-      - velocity
       - position
     state_interfaces:
       - position
       - velocity
     allow_nonzero_velocity_at_trajectory_end: true
+
+    constraints:
+      goal_time: 3.0
+      stopped_velocity_tolerance: 0.05
+      robot_1_ea_track_link_joint: {goal: 0.02}
+      robot_1_link_1_joint: {goal: 0.02}
+      robot_1_link_2_joint: {goal: 0.02}
+      robot_1_link_3_joint: {goal: 0.02}
+      robot_1_link_4_joint: {goal: 0.02}
+      robot_1_link_5_joint: {goal: 0.02}
+      robot_1_link_6_joint: {goal: 0.02}
+      robot_2_ea_track_link_joint: {goal: 0.02}
+      robot_2_link_1_joint: {goal: 0.02}
+      robot_2_link_2_joint: {goal: 0.02}
+      robot_2_link_3_joint: {goal: 0.02}
+      robot_2_link_4_joint: {goal: 0.02}
+      robot_2_link_5_joint: {goal: 0.02}
+      robot_2_link_6_joint: {goal: 0.02}

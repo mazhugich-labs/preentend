@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+"""Move the combined robot group and accumulate registered depth snapshots."""
+import math
+import threading
+import time
+
+import numpy as np
+import rclpy
+from action_msgs.msg import GoalStatus
+from moveit_msgs.action import MoveGroup
+from moveit_msgs.msg import Constraints, JointConstraint, MoveItErrorCodes
+from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.duration import Duration
+from rclpy.executors import MultiThreadedExecutor
+from rclpy.node import Node
+from rclpy.parameter import Parameter
+from rclpy.qos import qos_profile_sensor_data
+from rclpy.time import Time
+from sensor_msgs.msg import JointState, PointCloud2
+from sensor_msgs_py import point_cloud2
+from std_msgs.msg import Header
+from tf2_ros import Buffer, TransformException, TransformListener
+
+from preentend_control.action import Scan
+
+
+class ScanAction(Node):
+    def __init__(self):
+        super().__init__('scan_action', allow_undeclared_parameters=True,
+                         automatically_declare_parameters_from_overrides=True)
+        def param(name, default):
+            return self.get_parameter_or(name, Parameter(name, value=default)).value
+        self.group = param('planning_group', 'robots')
+        self.frame = param('target_frame', 'base_link')
+        self.topics = param('camera_topics', ['/camera/robot_1/filtered_points',
+                                              '/camera/robot_2/filtered_points'])
+        self.pose_names = param('pose_names', ['home'])
+        self.snapshot_timeout = float(param('snapshot_timeout', 10.0))
+        self.motion_timeout = float(param('motion_timeout', 120.0))
+        self.planning_time = float(param('planning_time', 30.0))
+        self.planning_attempts = int(param('planning_attempts', 1))
+        self.transform_timeout = float(param('transform_timeout', 2.0))
+        self.settle_time = float(param('settle_time', 0.5))
+        self.position_tolerance = float(param('position_tolerance', 0.02))
+        self.velocity_tolerance = float(param('velocity_tolerance', 0.05))
+        self.settle_timeout = float(param('settle_timeout', 10.0))
+        self.feedback_max_gap = float(param('feedback_max_gap', 1.0))
+        self.replan_attempts = int(param('replan_attempts', 3))
+        if not self.topics or len(set(self.topics)) != len(self.topics) or not self.pose_names:
+            raise ValueError('camera_topics must be nonempty and unique, and pose_names nonempty')
+        if (min(self.snapshot_timeout, self.motion_timeout, self.transform_timeout, self.planning_time,
+                self.position_tolerance, self.velocity_tolerance, self.settle_timeout,
+                self.feedback_max_gap) <= 0
+                or self.planning_attempts < 1 or self.replan_attempts < 0 or self.settle_time < 0):
+            raise ValueError('timeouts and planning_attempts must be positive and settle_time nonnegative')
+        self.poses = []
+        for name in self.pose_names:
+            values = self.get_parameters_by_prefix('poses.' + name)
+            if not values:
+                raise ValueError('No joint targets configured for pose ' + name)
+            self.poses.append({joint: float(value.value) for joint, value in values.items()})
+        self.condition = threading.Condition()
+        self.latest = {}
+        self.joint_state = None
+        self.joint_sequence = 0
+        self.busy = threading.Lock()
+        self.motion_uncertain = False
+        self.accumulated = []
+        self.callback_group = ReentrantCallbackGroup()
+        self.subscriptions_ = [self.create_subscription(
+            PointCloud2, topic, lambda msg, t=topic: self.receive(t, msg),
+            qos_profile_sensor_data, callback_group=self.callback_group) for topic in self.topics]
+        self.joint_subscription = self.create_subscription(
+            JointState, 'joint_states', self.receive_joints, qos_profile_sensor_data,
+            callback_group=self.callback_group)
+        self.tf = Buffer()
+        self.tf_listener = TransformListener(self.tf, self)
+        self.move = ActionClient(self, MoveGroup, 'move_action', callback_group=self.callback_group)
+        self.server = ActionServer(self, Scan, 'scan', execute_callback=self.execute,
+                                   goal_callback=self.goal, cancel_callback=self.cancel,
+                                   callback_group=self.callback_group)
+
+    def receive(self, topic, msg):
+        with self.condition:
+            self.latest[topic] = msg
+            self.condition.notify_all()
+
+    def receive_joints(self, msg):
+        with self.condition:
+            self.joint_state = msg
+            self.joint_sequence += 1
+            self.condition.notify_all()
+
+    def goal(self, _request):
+        if self.motion_uncertain:
+            self.get_logger().error('Motion state is unknown; restart after checking the robot')
+            return GoalResponse.REJECT
+        return GoalResponse.ACCEPT if self.busy.acquire(blocking=False) else GoalResponse.REJECT
+
+    def cancel(self, _goal):
+        return CancelResponse.ACCEPT
+
+    def wait_future(self, future, deadline, goal, move_handle=None):
+        while rclpy.ok() and not future.done():
+            if goal.is_cancel_requested or time.monotonic() >= deadline:
+                if move_handle is not None:
+                    move_handle.cancel_goal_async()
+                    cancel_deadline = time.monotonic() + 5.0
+                    while rclpy.ok() and not future.done() and time.monotonic() < cancel_deadline:
+                        time.sleep(0.05)
+                    if not future.done():
+                        self.motion_uncertain = True
+                raise RuntimeError('Scan canceled' if goal.is_cancel_requested else 'Motion timed out')
+            time.sleep(0.05)
+        if not rclpy.ok():
+            raise RuntimeError('ROS is shutting down')
+        return future.result()
+
+    def move_to(self, joints, goal):
+        deadline = time.monotonic() + self.motion_timeout
+        while not self.move.wait_for_server(timeout_sec=0.2):
+            if goal.is_cancel_requested or time.monotonic() >= deadline:
+                raise RuntimeError('Scan canceled' if goal.is_cancel_requested else 'MoveGroup action unavailable')
+        request = MoveGroup.Goal()
+        request.request.group_name = self.group
+        request.request.num_planning_attempts = self.planning_attempts
+        request.request.allowed_planning_time = self.planning_time
+        request.request.max_velocity_scaling_factor = 1.0
+        request.request.max_acceleration_scaling_factor = 1.0
+        request.request.start_state.is_diff = True
+        constraints = Constraints()
+        for name, position in joints.items():
+            constraint = JointConstraint()
+            constraint.joint_name = name
+            constraint.position = position
+            constraint.tolerance_above = 0.001
+            constraint.tolerance_below = 0.001
+            constraint.weight = 1.0
+            constraints.joint_constraints.append(constraint)
+        request.request.goal_constraints.append(constraints)
+        request.planning_options.plan_only = False
+        request.planning_options.replan = self.replan_attempts > 0
+        request.planning_options.replan_attempts = self.replan_attempts
+        request.planning_options.replan_delay = 0.5
+        send_future = self.move.send_goal_async(request)
+        # If cancellation occurs while the goal is being accepted, cancel it as soon
+        # as its handle arrives, so an orphaned robot motion cannot continue.
+        try:
+            handle = self.wait_future(send_future, deadline, goal)
+        except RuntimeError:
+            self.motion_uncertain = True
+            def cancel_late(future):
+                try:
+                    late_handle = future.result()
+                    if late_handle and late_handle.accepted:
+                        late_handle.cancel_goal_async()
+                except Exception as exc:
+                    self.get_logger().error(f'Could not cancel late MoveGroup goal: {exc}')
+            send_future.add_done_callback(cancel_late)
+            raise
+        if not handle or not handle.accepted:
+            raise RuntimeError('MoveGroup rejected the pose')
+        result = self.wait_future(handle.get_result_async(), deadline, goal, handle)
+        if result.status != GoalStatus.STATUS_SUCCEEDED or result.result.error_code.val != MoveItErrorCodes.SUCCESS:
+            raise RuntimeError(
+                f'MoveGroup failed for {self.group} (status {result.status}, '
+                f'error {result.result.error_code.val}); check MoveGroup logs and planning scene')
+
+    def wait_until_settled(self, joints, goal):
+        deadline = time.monotonic() + self.settle_timeout
+        stable_since = None
+        last_sample_time = None
+        after = self.get_clock().now()
+        details = 'no fresh joint feedback'
+        with self.condition:
+            last_sequence = self.joint_sequence
+            while rclpy.ok():
+                if goal.is_cancel_requested:
+                    raise RuntimeError('Scan canceled')
+                now = time.monotonic()
+                if now >= deadline:
+                    raise RuntimeError('Robot did not settle at the requested pose: ' + details)
+                if self.joint_sequence == last_sequence:
+                    self.condition.wait(min(0.1, deadline - now))
+                    continue
+                last_sequence = self.joint_sequence
+                msg = self.joint_state
+                if last_sample_time is not None and now - last_sample_time > self.feedback_max_gap:
+                    stable_since = None
+                last_sample_time = now
+                if Time.from_msg(msg.header.stamp) <= after:
+                    details = 'joint feedback timestamp is stale'
+                    stable_since = None
+                    continue
+                if len(msg.position) != len(msg.name) or len(msg.velocity) != len(msg.name):
+                    details = 'joint feedback is missing positions or velocities'
+                    stable_since = None
+                    continue
+                positions = dict(zip(msg.name, msg.position))
+                velocities = dict(zip(msg.name, msg.velocity))
+                missing = [name for name in joints if name not in positions]
+                if missing:
+                    details = 'joint feedback missing ' + ', '.join(missing)
+                    stable_since = None
+                    continue
+                errors = {name: abs(positions[name] - target) for name, target in joints.items()}
+                speeds = {name: abs(velocities[name]) for name in joints}
+                if (not all(math.isfinite(v) for v in list(errors.values()) + list(speeds.values()))):
+                    details = 'joint feedback contains non-finite values'
+                    stable_since = None
+                    continue
+                worst = max(errors, key=errors.get)
+                fastest = max(speeds, key=speeds.get)
+                details = (f'{worst} position error {errors[worst]:.4f}, '
+                           f'{fastest} speed {speeds[fastest]:.4f}')
+                if errors[worst] <= self.position_tolerance and speeds[fastest] <= self.velocity_tolerance:
+                    if stable_since is None:
+                        stable_since = now
+                    if now - stable_since >= self.settle_time:
+                        return
+                else:
+                    stable_since = None
+        raise RuntimeError('ROS is shutting down')
+
+    def snapshots(self, after, goal):
+        deadline = time.monotonic() + self.snapshot_timeout
+        with self.condition:
+            while rclpy.ok():
+                if goal.is_cancel_requested:
+                    raise RuntimeError('Scan canceled')
+                clouds = [self.latest.get(topic) for topic in self.topics]
+                if all(cloud is not None and Time.from_msg(cloud.header.stamp) > after for cloud in clouds):
+                    return clouds
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise RuntimeError('Timed out waiting for fresh point clouds from every camera')
+                self.condition.wait(min(remaining, 0.1))
+        raise RuntimeError('ROS is shutting down')
+
+    def transform(self, cloud):
+        if not cloud.header.frame_id:
+            raise RuntimeError('Point cloud has no frame_id')
+        try:
+            transform = self.tf.lookup_transform(self.frame, cloud.header.frame_id,
+                                                 Time.from_msg(cloud.header.stamp),
+                                                 timeout=Duration(seconds=self.transform_timeout)).transform
+        except TransformException as exc:
+            raise RuntimeError(f'Cannot transform cloud from {cloud.header.frame_id}: {exc}') from exc
+        points = point_cloud2.read_points(cloud, field_names=['x', 'y', 'z'], skip_nans=True)
+        xyz = np.column_stack((points['x'], points['y'], points['z'])).astype(np.float64)
+        xyz = xyz[np.isfinite(xyz).all(axis=1)]
+        q = transform.rotation
+        norm = np.linalg.norm([q.x, q.y, q.z, q.w])
+        if not np.isfinite(norm) or norm == 0:
+            raise RuntimeError('Invalid transform quaternion')
+        x, y, z, w = np.array([q.x, q.y, q.z, q.w]) / norm
+        rotation = np.array([[1-2*(y*y+z*z), 2*(x*y-z*w), 2*(x*z+y*w)],
+                             [2*(x*y+z*w), 1-2*(x*x+z*z), 2*(y*z-x*w)],
+                             [2*(x*z-y*w), 2*(y*z+x*w), 1-2*(x*x+y*y)]])
+        t = transform.translation
+        return (xyz @ rotation.T + [t.x, t.y, t.z]).astype(np.float32)
+
+    def execute(self, goal):
+        result = Scan.Result()
+        try:
+            additions = []
+            for index, (name, joints) in enumerate(zip(self.pose_names, self.poses)):
+                if goal.is_cancel_requested:
+                    raise RuntimeError('Scan canceled')
+                feedback = Scan.Feedback()
+                feedback.total_poses = len(self.poses)
+                feedback.completed_poses = index
+                feedback.status = 'Moving to ' + name
+                goal.publish_feedback(feedback)
+                self.move_to(joints, goal)
+                self.wait_until_settled(joints, goal)
+                after = self.get_clock().now()
+                feedback.status = 'Capturing ' + name
+                goal.publish_feedback(feedback)
+                for topic, cloud in zip(self.topics, self.snapshots(after, goal)):
+                    points = self.transform(cloud)
+                    self.get_logger().info(f'Captured {len(points)} finite points from {topic} at {name}')
+                    additions.append(points)
+                feedback.completed_poses = index + 1
+                goal.publish_feedback(feedback)
+            if goal.is_cancel_requested:
+                raise RuntimeError('Scan canceled')
+            combined = np.concatenate(self.accumulated + additions, axis=0)
+            if not len(combined):
+                raise RuntimeError('Scan contained no finite points')
+            header = Header(frame_id=self.frame, stamp=self.get_clock().now().to_msg())
+            result.cloud = point_cloud2.create_cloud_xyz32(header, combined.tolist())
+            result.message = 'Scan completed'
+            self.accumulated = [combined]
+            goal.succeed()
+        except Exception as exc:
+            result.message = str(exc)
+            self.get_logger().error(result.message)
+            if goal.is_cancel_requested:
+                goal.canceled()
+            else:
+                goal.abort()
+        finally:
+            self.busy.release()
+        return result
+
+
+def main():
+    rclpy.init()
+    node = ScanAction()
+    executor = MultiThreadedExecutor(num_threads=6)
+    executor.add_node(node)
+    try:
+        executor.spin()
+    finally:
+        executor.shutdown()
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

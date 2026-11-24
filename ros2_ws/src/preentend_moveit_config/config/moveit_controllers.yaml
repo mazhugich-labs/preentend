@@ -2,3 +2,8 @@
 moveit_controller_manager: moveit_ros_control_interface/Ros2ControlManager
 ros_control_namespace: /
 moveit_manage_controllers: true
+# Let the controller use its 3-second goal tolerance window before MoveIt
+# declares a timeout. Controller goal tolerances still enforce the final pose.
+trajectory_execution:
+  allowed_execution_duration_scaling: 1.2
+  allowed_goal_duration_margin: 4.0

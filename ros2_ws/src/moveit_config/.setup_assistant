@@ -1,0 +1,10 @@
+moveit_setup_assistant_config:
+  urdf:
+    package: preentend_description
+    relative_path: urdf/preentend.urdf.xacro
+  srdf:
+    relative_path: config/preentend.srdf
+  package_settings:
+    author_name: mazhugich
+    author_email: mazhugich@todo.todo
+    generated_timestamp: 1795457150

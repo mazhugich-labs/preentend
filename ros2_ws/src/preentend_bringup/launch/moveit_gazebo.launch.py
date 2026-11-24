@@ -5,13 +5,16 @@ from pathlib import Path
 import shlex
 
 from ament_index_python.packages import get_package_share_directory
+import launch.logging
 from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
     IncludeLaunchDescription,
+    LogInfo,
     OpaqueFunction,
     RegisterEventHandler,
     SetEnvironmentVariable,
+    TimerAction,
 )
 from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
@@ -38,6 +41,39 @@ def _gazebo(context):
             }.items(),
         )
     ]
+
+
+
+def _joint_state_broadcaster(controllers_file, attempt=1):
+    # Gazebo can spend several seconds initializing rendering after its
+    # controller-manager services appear. The controller switch requires the
+    # simulation update loop, so the spawner's five-second default can expire.
+    spawner = Node(
+        package="controller_manager",
+        executable="spawner",
+        output="screen",
+        arguments=[
+            "joint_state_broadcaster",
+            "--controller-manager", "/controller_manager",
+            "--controller-manager-timeout", "60",
+            "--switch-timeout", "60",
+            "--service-call-timeout", "75",
+            "--param-file", controllers_file,
+        ],
+    )
+
+    def after_exit(event, _context):
+        if event.returncode == 0:
+            return [LogInfo(msg="joint_state_broadcaster is active")]
+        if attempt < 3:
+            launch.logging.get_logger('launch.user').error(
+                f"joint_state_broadcaster failed to start (attempt {attempt}/3); retrying")
+            return [TimerAction(period=2.0, actions=_joint_state_broadcaster(controllers_file, attempt + 1))]
+        launch.logging.get_logger('launch.user').error(
+            "joint_state_broadcaster failed after 3 attempts; robot joint states are unavailable")
+        return []
+
+    return [RegisterEventHandler(OnProcessExit(target_action=spawner, on_exit=after_exit)), spawner]
 
 
 def _setup(context):
@@ -131,8 +167,8 @@ def _setup(context):
             output="screen",
         ),
     ]
+    nodes.extend(_joint_state_broadcaster(controllers_file))
     for name in (
-        "joint_state_broadcaster",
         "robot_1_controller",
         "robot_2_controller",
         "robots_controller",
@@ -150,7 +186,7 @@ def _setup(context):
                     "60",
                     "--param-file",
                     controllers_file,
-                    *([] if name == "joint_state_broadcaster" else ["--inactive"]),
+                    "--inactive",
                 ],
             )
         )
