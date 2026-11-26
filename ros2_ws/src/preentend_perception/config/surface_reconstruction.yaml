@@ -1,0 +1,7 @@
+surface_reconstruction:
+  ros__parameters:
+    input_topic: /scan/points
+    output_topic: /scan/surface
+    search_radius: 0.05
+    polynomial_order: 2
+    min_input_points: 10

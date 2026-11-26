@@ -1,0 +1,8 @@
+string session_id
+string viewpoint
+---
+bool success
+string message
+uint64 point_count
+---
+string status

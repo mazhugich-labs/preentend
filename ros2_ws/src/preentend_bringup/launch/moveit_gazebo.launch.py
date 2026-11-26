@@ -91,7 +91,7 @@ def _setup(context):
             mappings={"mode": "gazebo", "controllers_file": controllers_file},
         )
         .robot_description_semantic(file_path="srdf/preentend.srdf.xacro")
-        .joint_limits(file_path=str(description_share / "config" / "joint_limits"))
+        .joint_limits(file_path=str(description_share / "config" / "joint_limits.yaml"))
         .planning_pipelines(
             pipelines=["ompl", "chomp", "pilz_industrial_motion_planner", "stomp"],
             default_planning_pipeline="ompl",
