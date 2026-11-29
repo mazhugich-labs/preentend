@@ -45,7 +45,7 @@ Visualization Manager:
       Plane Cell Count: 10
       Reference Frame: <Fixed Frame>
       Value: true
-    - Acceleration_Scaling_Factor: 0.1
+    - Acceleration_Scaling_Factor: 0.5
       Class: moveit_rviz_plugin/MotionPlanning
       Enabled: true
       Move Group Namespace: ""
@@ -287,138 +287,11 @@ Visualization Manager:
             Show Axes: false
             Show Trail: false
             Value: true
-          wall_front_camera_bottom_screw_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_front_camera_color_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_front_camera_color_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_front_camera_depth_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_front_camera_depth_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_front_camera_link:
+          top_wall:
             Alpha: 1
             Show Axes: false
             Show Trail: false
             Value: true
-          wall_front_camera_right_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_front_camera_right_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_left_camera_bottom_screw_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_left_camera_color_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_left_camera_color_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_left_camera_depth_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_left_camera_depth_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_left_camera_link:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-            Value: true
-          wall_left_camera_right_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_left_camera_right_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_rear_camera_bottom_screw_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_rear_camera_color_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_rear_camera_color_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_rear_camera_depth_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_rear_camera_depth_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_rear_camera_link:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-            Value: true
-          wall_rear_camera_right_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_rear_camera_right_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_right_camera_bottom_screw_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_right_camera_color_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_right_camera_color_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_right_camera_depth_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_right_camera_depth_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_right_camera_link:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-            Value: true
-          wall_right_camera_right_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_right_camera_right_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
         Loop Animation: false
         Robot Alpha: 0.5
         Robot Color: 150; 50; 150
@@ -676,143 +549,29 @@ Visualization Manager:
             Show Axes: false
             Show Trail: false
             Value: true
-          wall_front_camera_bottom_screw_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_front_camera_color_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_front_camera_color_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_front_camera_depth_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_front_camera_depth_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_front_camera_link:
+          top_wall:
             Alpha: 1
             Show Axes: false
             Show Trail: false
             Value: true
-          wall_front_camera_right_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_front_camera_right_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_left_camera_bottom_screw_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_left_camera_color_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_left_camera_color_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_left_camera_depth_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_left_camera_depth_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_left_camera_link:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-            Value: true
-          wall_left_camera_right_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_left_camera_right_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_rear_camera_bottom_screw_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_rear_camera_color_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_rear_camera_color_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_rear_camera_depth_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_rear_camera_depth_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_rear_camera_link:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-            Value: true
-          wall_rear_camera_right_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_rear_camera_right_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_right_camera_bottom_screw_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_right_camera_color_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_right_camera_color_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_right_camera_depth_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_right_camera_depth_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_right_camera_link:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-            Value: true
-          wall_right_camera_right_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          wall_right_camera_right_optical_frame:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
         Robot Alpha: 1
         Show Robot Collision: false
         Show Robot Visual: true
       Value: true
-      Velocity_Scaling_Factor: 0.1
+      Velocity_Scaling_Factor: 0.5
+    - Alpha: 1
+      Class: rviz_default_plugins/Polygon
+      Color: 255; 100; 0
+      Enabled: false
+      Name: Scan Split Polygon
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /scan_split_polygon
+      Value: false
     - Alpha: 1
       Autocompute Intensity Bounds: true
       Autocompute Value Bounds:
@@ -835,14 +594,14 @@ Visualization Manager:
       Position Transformer: XYZ
       Selectable: true
       Size (Pixels): 3
-      Size (m): 0.02500000037252903
+      Size (m): 0.009999999776482582
       Style: Spheres
       Topic:
         Depth: 5
         Durability Policy: System Default
         History Policy: Keep Last
         Reliability Policy: System Default
-        Value: /scan/points
+        Value: /camera/robot_2/depth/points/filtered
       Use Fixed Frame: true
       Use rainbow: true
       Value: false
@@ -892,25 +651,25 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 5.861029148101807
+      Distance: 10
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1
         Swap Stereo Eyes: false
         Value: false
       Focal Point:
-        X: 0.20172952115535736
-        Y: 0.32963278889656067
-        Z: 0.9045261144638062
+        X: 0
+        Y: 0
+        Z: 0
       Focal Shape Fixed Size: false
       Focal Shape Size: 0.05000000074505806
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Pitch: 0.5653984546661377
+      Pitch: 0.7853981852531433
       Target Frame: <Fixed Frame>
       Value: Orbit (rviz_default_plugins)
-      Yaw: 1.731695532798767
+      Yaw: 0.7853981852531433
     Saved: ~
 Window Geometry:
   Displays:

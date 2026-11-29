@@ -9,74 +9,75 @@ from moveit_configs_utils import MoveItConfigsBuilder
 
 
 def generate_launch_description():
-    description_share = Path(get_package_share_directory("preentend_description"))
-    control_share = Path(get_package_share_directory("preentend_ros2_control"))
-    bringup_share = Path(get_package_share_directory("preentend_bringup"))
-    builder = MoveItConfigsBuilder("preentend", package_name="preentend_moveit_config")
+    description_share = Path(get_package_share_directory('preentend_description'))
+    bringup_share = Path(get_package_share_directory('preentend_bringup'))
+    builder = MoveItConfigsBuilder('preentend', package_name='preentend_description')
     config = (
         builder.robot_description(
-            file_path=str(description_share / "urdf" / "preentend.urdf.xacro"),
-            mappings={"mode": "mock"},
+            file_path=str(description_share / 'urdf' / 'preentend.urdf.xacro'),
+            mappings={'mode': 'mock'},
         )
-        .robot_description_semantic(file_path="srdf/preentend.srdf.xacro")
-        .joint_limits(file_path=str(description_share / "config" / "joint_limits"))
+        .robot_description_semantic(file_path='config/preentend.srdf')
+        .joint_limits(file_path=str(description_share / 'config' / 'joint_limits.yaml'))
         .planning_pipelines(
-            pipelines=["ompl", "chomp", "pilz_industrial_motion_planner", "stomp"],
-            default_planning_pipeline="ompl",
+            pipelines=['ompl'],
+            default_planning_pipeline='ompl',
         )
-        .trajectory_execution(file_path="config/moveit_controllers.yaml")
+        .trajectory_execution(file_path='config/moveit_controllers.yaml')
         .to_moveit_configs()
     )
+    # Mock hardware has no camera streams.
+    config.sensors_3d = {}
     parameters = config.to_dict()
 
-    controllers_file = str(control_share / "config" / "ros2_controllers.yaml")
+    controllers_file = str(description_share / 'config' / 'ros2_controllers.yaml')
     nodes = [
         Node(
-            package="robot_state_publisher",
-            executable="robot_state_publisher",
+            package='robot_state_publisher',
+            executable='robot_state_publisher',
             parameters=[config.robot_description],
-            output="screen",
+            output='screen',
         ),
         Node(
-            package="controller_manager",
-            executable="ros2_control_node",
+            package='controller_manager',
+            executable='ros2_control_node',
             parameters=[controllers_file],
-            output="screen",
+            output='screen',
         ),
         Node(
-            package="moveit_ros_move_group",
-            executable="move_group",
+            package='moveit_ros_move_group',
+            executable='move_group',
             parameters=[parameters],
-            output="screen",
+            output='screen',
         ),
         Node(
-            package="rviz2",
-            executable="rviz2",
-            arguments=["-d", str(bringup_share / "rviz" / "moveit_mock.rviz")],
+            package='rviz2',
+            executable='rviz2',
+            arguments=['-d', str(bringup_share / 'rviz' / 'moveit_mock.rviz')],
             parameters=[parameters],
-            output="screen",
+            output='screen',
         ),
     ]
     for name in (
-        "joint_state_broadcaster",
-        "robot_1_controller",
-        "robot_2_controller",
-        "robots_controller",
+        'joint_state_broadcaster',
+        'robot_1_controller',
+        'robot_2_controller',
+        'robots_controller',
     ):
         nodes.append(
             Node(
-                package="controller_manager",
-                executable="spawner",
-                output="screen",
+                package='controller_manager',
+                executable='spawner',
+                output='screen',
                 arguments=[
                     name,
-                    "--controller-manager",
-                    "/controller_manager",
-                    "--controller-manager-timeout",
-                    "30",
-                    "--param-file",
+                    '--controller-manager',
+                    '/controller_manager',
+                    '--controller-manager-timeout',
+                    '30',
+                    '--param-file',
                     controllers_file,
-                    *([] if name == "joint_state_broadcaster" else ["--inactive"]),
+                    *([] if name == 'joint_state_broadcaster' else ['--inactive']),
                 ],
             )
         )

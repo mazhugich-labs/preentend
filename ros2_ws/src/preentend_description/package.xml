@@ -3,7 +3,7 @@
 <package format="3">
   <name>preentend_description</name>
   <version>0.0.0</version>
-  <description>TODO: Package description</description>
+  <description>Robot model, control, planning, and simulation configuration.</description>
   <maintainer email="mazhugich@todo.todo">mazhugich</maintainer>
   <license>TODO: License declaration</license>
 

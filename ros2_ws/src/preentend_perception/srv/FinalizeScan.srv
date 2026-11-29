@@ -1,6 +1,0 @@
-string session_id
-bool accumulate
----
-bool success
-string message
-sensor_msgs/PointCloud2 cloud

@@ -1,0 +1,3 @@
+snapshot_postprocessor:
+  ros__parameters:
+    voxel_size: 0.05  # Voxel edge length in meters.

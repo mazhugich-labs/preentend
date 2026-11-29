@@ -1,0 +1,7 @@
+scan_split_polygon:
+  ros__parameters:
+    scan_directory: /home/ros2_ws/scans
+    # PCD files do not contain a ROS frame; use the capture target frame.
+    frame_id: base_link
+    publish_frequency: 1.0  # Hz
+    padding: 0.05  # Extend each longitudinal and vertical edge by this many meters.

@@ -1,7 +1,0 @@
-string session_id
-string viewpoint
----
-bool success
-string message
----
-string status

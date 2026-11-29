@@ -1,0 +1,70 @@
+capture_point_cloud:
+  ros__parameters:
+    group_name: robots
+    output_directory: /home/ros2_ws/scans
+    # Positions follow this joint order; angles are radians and track positions are meters.
+    joint_names:
+      - robot_1_ea_track_link_joint
+      - robot_1_link_1_joint
+      - robot_1_link_2_joint
+      - robot_1_link_3_joint
+      - robot_1_link_4_joint
+      - robot_1_link_5_joint
+      - robot_1_link_6_joint
+      - robot_2_ea_track_link_joint
+      - robot_2_link_1_joint
+      - robot_2_link_2_joint
+      - robot_2_link_3_joint
+      - robot_2_link_4_joint
+      - robot_2_link_5_joint
+      - robot_2_link_6_joint
+    # Example based on the SRDF home state. Add or replace views for the scene.
+    pose_names: [view_1, view_2]
+    poses:
+      view_1:
+        positions:
+          [
+            # r1
+            2.2,
+            0.0,
+            0.0,
+            -1.5708,
+            -2.3562,
+            1.9199,
+            0.0,
+            # r2
+            2.2,
+            0.0,
+            0.0,
+            -1.5708,
+            2.3562,
+            1.9199,
+            0.0,
+          ]
+      view_2:
+        positions:
+          [
+            # r1
+            -2.2,
+            3.1416,
+            0.0,
+            -1.5708,
+            2.3562,
+            1.9199,
+            0.0,
+            # r2
+            -2.2,
+            3.1416,
+            0.0,
+            -1.5708,
+            -2.3562,
+            1.9199,
+            0.0,
+          ]
+    service_timeout: 30.0
+    snapshot_timeout: 15.0
+    settle_time: 1.0  # Seconds to wait after motion before taking a snapshot.
+    planning_time: 10.0
+    joint_tolerance: 0.01
+    velocity_scaling: 0.2
+    acceleration_scaling: 0.2

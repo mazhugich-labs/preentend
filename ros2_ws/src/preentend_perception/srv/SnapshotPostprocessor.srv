@@ -1,0 +1,5 @@
+sensor_msgs/PointCloud2[] clouds
+---
+bool success
+string message
+sensor_msgs/PointCloud2 cloud

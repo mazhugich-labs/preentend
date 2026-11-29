@@ -10,7 +10,7 @@
   <!-- Interior enclosure dimensions in meters: X length, Y width, Z height. -->
   <xacro:arg name="enclosure_length" default="7.0" />
   <xacro:arg name="enclosure_width" default="5.0" />
-  <xacro:arg name="enclosure_height" default="2.0" />
+  <xacro:arg name="enclosure_height" default="4.0" />
 
   <xacro:arg name="camera_update_rate" default="15" />
   <xacro:arg name="camera_color_width" default="1280" />

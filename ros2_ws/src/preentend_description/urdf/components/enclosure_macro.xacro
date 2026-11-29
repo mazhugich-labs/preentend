@@ -1,66 +1,64 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
-  <xacro:include filename="camera_macro.xacro" />
-
   <xacro:macro name="enclosure" params="parent length width height wall_thickness">
     <!-- The bottom top surface is at the parent frame Z=0; the enclosure extends upward. -->
     <xacro:macro name="enclosure_wall" params="name size">
       <link name="${name}_wall">
         <visual>
-          <geometry><box size="${size}" /></geometry>
-          <material name="enclosure_material"><color rgba="0.75 0.75 0.75 0" /></material>
+          <geometry>
+            <box size="${size}" />
+          </geometry>
+          <material name="enclosure_material">
+            <color rgba="0.75 0.75 0.75 0" />
+          </material>
         </visual>
-        <collision><geometry><box size="${size}" /></geometry></collision>
+        <collision>
+          <geometry>
+            <box size="${size}" />
+          </geometry>
+        </collision>
       </link>
     </xacro:macro>
 
-    <xacro:enclosure_wall name="bottom" size="${length + 2 * wall_thickness} ${width + 2 * wall_thickness} ${wall_thickness}" />
+    <xacro:enclosure_wall name="bottom"
+      size="${length + 2 * wall_thickness} ${width + 2 * wall_thickness} ${wall_thickness}" />
     <joint name="bottom_wall_joint" type="fixed">
-      <parent link="${parent}" /><child link="bottom_wall" />
+      <parent link="${parent}" />
+      <child link="bottom_wall" />
       <origin xyz="0 0 ${-wall_thickness / 2}" />
+    </joint>
+    <xacro:enclosure_wall name="top"
+      size="${length + 2 * wall_thickness} ${width + 2 * wall_thickness} ${wall_thickness}" />
+    <joint name="top_wall_joint" type="fixed">
+      <parent link="bottom_wall" />
+      <child link="top_wall" />
+      <origin xyz="0 0 ${height + wall_thickness}" />
     </joint>
     <xacro:enclosure_wall name="left" size="${length} ${wall_thickness} ${height}" />
     <joint name="left_wall_joint" type="fixed">
-      <parent link="bottom_wall" /><child link="left_wall" />
+      <parent link="bottom_wall" />
+      <child link="left_wall" />
       <origin xyz="0 ${(width + wall_thickness) / 2} ${(height + wall_thickness) / 2}" />
     </joint>
     <xacro:enclosure_wall name="right" size="${length} ${wall_thickness} ${height}" />
     <joint name="right_wall_joint" type="fixed">
-      <parent link="bottom_wall" /><child link="right_wall" />
+      <parent link="bottom_wall" />
+      <child link="right_wall" />
       <origin xyz="0 ${-(width + wall_thickness) / 2} ${(height + wall_thickness) / 2}" />
     </joint>
-    <xacro:enclosure_wall name="front" size="${wall_thickness} ${width + 2 * wall_thickness} ${height}" />
+    <xacro:enclosure_wall name="front"
+      size="${wall_thickness} ${width + 2 * wall_thickness} ${height}" />
     <joint name="front_wall_joint" type="fixed">
-      <parent link="bottom_wall" /><child link="front_wall" />
+      <parent link="bottom_wall" />
+      <child link="front_wall" />
       <origin xyz="${(length + wall_thickness) / 2} 0 ${(height + wall_thickness) / 2}" />
     </joint>
-    <xacro:enclosure_wall name="rear" size="${wall_thickness} ${width + 2 * wall_thickness} ${height}" />
+    <xacro:enclosure_wall name="rear"
+      size="${wall_thickness} ${width + 2 * wall_thickness} ${height}" />
     <joint name="rear_wall_joint" type="fixed">
-      <parent link="bottom_wall" /><child link="rear_wall" />
+      <parent link="bottom_wall" />
+      <child link="rear_wall" />
       <origin xyz="${-(length + wall_thickness) / 2} 0 ${(height + wall_thickness) / 2}" />
     </joint>
-
-    <!-- Camera centers sit inside the upper wall corners and look at (0, 0, 1).
-         The mounting frame is 21.55 mm below the camera center. -->
-    <xacro:property name="wall_camera_center_z" value="${2.0 - 0.08}" />
-    <xacro:property name="wall_camera_x" value="${length / 2 - 0.22}" />
-    <xacro:property name="wall_camera_y" value="${width / 2 - 0.22}" />
-    <xacro:macro name="wall_camera" params="side x y">
-      <xacro:property name="yaw" value="${atan2(-y, -x)}" />
-      <xacro:property name="distance" value="${sqrt(x * x + y * y)}" />
-      <xacro:camera prefix="wall_${side}_" />
-      <joint name="wall_${side}_camera_mount_joint" type="fixed">
-        <parent link="${parent}" /><child link="wall_${side}_camera_bottom_screw_frame" />
-        <!-- Offset along the rotated local Z axis so the camera center is at x, y, z. -->
-        <xacro:property name="pitch" value="${atan2(wall_camera_center_z - 1.0, distance)}" />
-        <origin xyz="${x - 0.02155 * sin(pitch) * cos(yaw)} ${y - 0.02155 * sin(pitch) * sin(yaw)} ${wall_camera_center_z - 0.02155 * cos(pitch)}"
-                rpy="0 ${pitch} ${yaw}" />
-      </joint>
-    </xacro:macro>
-    <xacro:wall_camera side="front" x="${wall_camera_x}" y="${wall_camera_y}" />
-    <xacro:wall_camera side="rear" x="${-wall_camera_x}" y="${-wall_camera_y}" />
-    <xacro:wall_camera side="left" x="${-wall_camera_x}" y="${wall_camera_y}" />
-    <xacro:wall_camera side="right" x="${wall_camera_x}" y="${-wall_camera_y}" />
-
   </xacro:macro>
 </robot>

@@ -1,0 +1,15 @@
+---
+bool success
+string message
+string output_path
+string session_id
+string scan_id
+uint32 snapshots_captured
+---
+string stage
+string session_id
+string scan_id
+uint32 current_pose
+uint32 total_poses
+uint32 snapshots_captured
+string message

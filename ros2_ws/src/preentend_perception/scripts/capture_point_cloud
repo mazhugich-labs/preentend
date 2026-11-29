@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+from datetime import datetime
+import math
+import os
+from pathlib import Path
+import tempfile
+import threading
+import time
+
+import numpy as np
+import rclpy
+from action_msgs.msg import GoalStatus
+from moveit_msgs.action import MoveGroup
+from moveit_msgs.msg import Constraints, JointConstraint, MoveItErrorCodes
+from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.executors import MultiThreadedExecutor
+from rclpy.node import Node
+from sensor_msgs.msg import PointField
+
+from preentend_perception.action import CapturePointCloud
+from preentend_perception.srv import EstimateNormals, SnapshotPostprocessor, SnapshotPreprocessor
+
+
+class PipelineCanceled(Exception):
+    pass
+
+
+class CapturePointCloudNode(Node):
+    def __init__(self):
+        super().__init__('capture_point_cloud')
+        defaults = {'service_timeout': 30.0, 'snapshot_timeout': 15.0,
+                    'planning_time': 10.0, 'joint_tolerance': 0.01, 'settle_time': 1.0,
+                    'velocity_scaling': 0.2,
+                    'acceleration_scaling': 0.2}
+        self.settings = {name: self.declare_parameter(name, value).value
+                         for name, value in defaults.items()}
+        for name, value in self.settings.items():
+            if not math.isfinite(value) or value < 0 or (value == 0 and name != 'settle_time'):
+                raise ValueError(f'{name} must be finite and positive (settle_time may be zero)')
+        for name in ('velocity_scaling', 'acceleration_scaling'):
+            if self.settings[name] > 1.0:
+                raise ValueError(f'{name} must not exceed 1')
+        self.group_name = self.declare_parameter('group_name', 'robots').value
+        self.joint_names = self.declare_parameter(
+            'joint_names', rclpy.Parameter.Type.STRING_ARRAY).value
+        self.output_directory = self.declare_parameter('output_directory', '/tmp').value
+        pose_names = self.declare_parameter('pose_names', ['view_1']).value
+        if (not self.group_name or not self.joint_names or not pose_names or
+                len(set(self.joint_names)) != len(self.joint_names) or
+                any(not name for name in self.joint_names) or
+                len(set(pose_names)) != len(pose_names) or any(not name for name in pose_names)):
+            raise ValueError('group_name, unique joint_names, and unique pose_names are required')
+        if not Path(self.output_directory).is_absolute() or not Path(self.output_directory).is_dir():
+            raise ValueError('output_directory must be an existing absolute directory')
+        self.poses = []
+        for name in pose_names:
+            positions = self.declare_parameter(
+                f'poses.{name}.positions', rclpy.Parameter.Type.DOUBLE_ARRAY).value
+            if len(positions) != len(self.joint_names) or not all(math.isfinite(v) for v in positions):
+                raise ValueError(f'pose {name} must provide a finite position for every joint')
+            self.poses.append(positions)
+        self.session_id = ''
+        self.session_directory = None
+        self.used_scan_ids = set()
+        self.current_scan_id = ''
+        self.group = ReentrantCallbackGroup()
+        self.lock = threading.Lock()
+        self.busy = False
+        self.committing = False
+        self.move = ActionClient(self, MoveGroup, 'move_action', callback_group=self.group)
+        self.snapshot = self.create_client(SnapshotPreprocessor, 'snapshot_preprocessor', callback_group=self.group)
+        self.fuse = self.create_client(SnapshotPostprocessor, 'snapshot_postprocessor', callback_group=self.group)
+        self.normals = self.create_client(EstimateNormals, 'estimate_normals', callback_group=self.group)
+        self.server = ActionServer(self, CapturePointCloud, 'capture_point_cloud',
+                                   execute_callback=self.execute, goal_callback=self.accept_goal,
+                                   cancel_callback=self.cancel, callback_group=self.group)
+
+    def accept_goal(self, _goal):
+        with self.lock:
+            if self.busy:
+                return GoalResponse.REJECT
+            self.busy = True
+        return GoalResponse.ACCEPT
+
+    def cancel(self, _goal):
+        with self.lock:
+            return CancelResponse.REJECT if self.committing else CancelResponse.ACCEPT
+
+    @staticmethod
+    def check_cancel(goal):
+        if goal.is_cancel_requested:
+            raise PipelineCanceled()
+
+    def feedback(self, goal, stage, index, captured, message=''):
+        feedback = CapturePointCloud.Feedback()
+        feedback.stage, feedback.current_pose = stage, index
+        feedback.session_id, feedback.scan_id = self.session_id, self.current_scan_id
+        feedback.total_poses = len(self.poses)
+        feedback.snapshots_captured, feedback.message = captured, message
+        goal.publish_feedback(feedback)
+
+    def wait_future(self, future, goal, timeout=None, cancellable=True):
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while not future.done():
+            if cancellable:
+                self.check_cancel(goal)
+            if not rclpy.ok():
+                raise RuntimeError('ROS is shutting down')
+            if deadline is not None and time.monotonic() >= deadline:
+                raise TimeoutError('Timed out waiting for ROS response')
+            time.sleep(0.05)
+        return future.result()
+
+    def wait_available(self, goal):
+        deadline = time.monotonic() + self.settings['service_timeout']
+        while time.monotonic() < deadline:
+            self.check_cancel(goal)
+            if (self.move.server_is_ready() and self.snapshot.service_is_ready() and
+                    self.fuse.service_is_ready() and self.normals.service_is_ready()):
+                return
+            time.sleep(0.1)
+        raise RuntimeError('MoveGroup or a perception service is unavailable')
+
+    def move_to(self, goal, positions):
+        request = MoveGroup.Goal()
+        request.request.group_name = self.group_name
+        request.request.allowed_planning_time = self.settings['planning_time']
+        request.request.num_planning_attempts = 1
+        request.request.max_velocity_scaling_factor = self.settings['velocity_scaling']
+        request.request.max_acceleration_scaling_factor = self.settings['acceleration_scaling']
+        request.request.start_state.is_diff = True
+        request.planning_options.plan_only = False
+        request.planning_options.planning_scene_diff.is_diff = True
+        request.planning_options.planning_scene_diff.robot_state.is_diff = True
+        constraints = Constraints()
+        for name, value in zip(self.joint_names, positions):
+            joint = JointConstraint()
+            joint.joint_name = name
+            joint.position = value
+            joint.tolerance_above = self.settings['joint_tolerance']
+            joint.tolerance_below = self.settings['joint_tolerance']
+            joint.weight = 1.0
+            constraints.joint_constraints.append(joint)
+        request.request.goal_constraints = [constraints]
+        self.check_cancel(goal)
+        # Wait for acknowledgement even on cancellation: an accepted goal must be canceled.
+        handle = self.wait_future(self.move.send_goal_async(request), goal, cancellable=False)
+        if not handle.accepted:
+            raise RuntimeError('MoveGroup rejected the motion goal')
+        result_future = handle.get_result_async()
+        canceled = False
+        while not result_future.done():
+            if goal.is_cancel_requested and not canceled:
+                handle.cancel_goal_async()
+                canceled = True
+            if not rclpy.ok():
+                raise RuntimeError('ROS is shutting down during motion')
+            time.sleep(0.05)
+        result = result_future.result()
+        if canceled or goal.is_cancel_requested:
+            raise PipelineCanceled()
+        if result.status != GoalStatus.STATUS_SUCCEEDED or result.result.error_code.val != MoveItErrorCodes.SUCCESS:
+            raise RuntimeError(f'MoveGroup failed with error code {result.result.error_code.val}')
+
+    def call_service(self, client, request, goal, timeout):
+        result = self.wait_future(client.call_async(request), goal, timeout=timeout)
+        if result is None:
+            raise RuntimeError('Service call returned no response')
+        if not result.success:
+            raise RuntimeError(result.message)
+        return result
+
+    def capture_fresh(self, goal, after_ns):
+        deadline = time.monotonic() + self.settings['snapshot_timeout']
+        last_error = 'no snapshots newer than the completed motion'
+        while time.monotonic() < deadline:
+            self.check_cancel(goal)
+            try:
+                result = self.call_service(self.snapshot, SnapshotPreprocessor.Request(), goal,
+                                           max(0.01, deadline - time.monotonic()))
+                if result.clouds and all(c.header.stamp.sec * 1000000000 + c.header.stamp.nanosec > after_ns
+                                         for c in result.clouds):
+                    return result.clouds
+                last_error = 'waiting for all camera clouds newer than the completed motion'
+            except RuntimeError as exc:
+                last_error = str(exc)
+            time.sleep(0.1)
+        raise RuntimeError(f'Snapshot timed out: {last_error}')
+
+    def execute(self, goal):
+        result = CapturePointCloud.Result()
+        with self.lock:
+            now = datetime.now()
+            self.session_id = now.strftime('%d-%m-%y')
+            self.session_directory = Path(self.output_directory) / self.session_id
+            base_scan_id = now.strftime('%H-%M-%S')
+            scan_id = base_scan_id
+            suffix = 2
+            while ((self.session_id, scan_id) in self.used_scan_ids or
+                   os.path.lexists(self.session_directory / f'{scan_id}.pcd')):
+                scan_id = f'{base_scan_id}-{suffix:02d}'
+                suffix += 1
+            self.current_scan_id = scan_id
+            self.used_scan_ids.add((self.session_id, scan_id))
+            result.session_id = self.session_id
+            result.scan_id = self.current_scan_id
+        snapshots = []
+        captured = 0
+        total = len(self.poses)
+        try:
+            self.feedback(goal, 'waiting_for_dependencies', 0, captured)
+            self.wait_available(goal)
+            for index, pose in enumerate(self.poses, 1):
+                self.feedback(goal, 'moving', index, captured)
+                self.move_to(goal, pose)
+                self.feedback(goal, 'settling', index, captured)
+                deadline = time.monotonic() + self.settings['settle_time']
+                while time.monotonic() < deadline:
+                    self.check_cancel(goal)
+                    if not rclpy.ok():
+                        raise RuntimeError('ROS is shutting down')
+                    time.sleep(min(0.05, max(0.0, deadline - time.monotonic())))
+                self.check_cancel(goal)
+                completed_ns = self.get_clock().now().nanoseconds
+                self.feedback(goal, 'snapshot', index, captured)
+                snapshots.extend(self.capture_fresh(goal, completed_ns))
+                captured += 1
+                self.feedback(goal, 'snapshot_captured', index, captured)
+            self.feedback(goal, 'fusing', total, captured)
+            request = SnapshotPostprocessor.Request()
+            request.clouds = snapshots
+            fused = self.call_service(self.fuse, request, goal, self.settings['service_timeout'])
+            if not fused.cloud.width or not fused.cloud.height:
+                raise RuntimeError('Fused cloud is empty; check the scene, camera views, and crop box')
+            self.feedback(goal, 'estimating_normals', total, captured)
+            request = EstimateNormals.Request()
+            request.cloud = fused.cloud
+            normal_cloud = self.call_service(self.normals, request, goal, self.settings['service_timeout'])
+            self.feedback(goal, 'saving', total, captured)
+            self.session_directory.mkdir(exist_ok=True)
+            output_path = str(self.session_directory / f'{result.scan_id}.pcd')
+            self.save_pcd(normal_cloud.cloud, output_path, goal)
+            result.success = True
+            result.output_path = output_path
+            result.message = 'Point cloud saved'
+            result.snapshots_captured = captured
+            goal.succeed()
+        except PipelineCanceled:
+            result.message = 'Capture canceled'
+            result.snapshots_captured = captured
+            goal.canceled()
+        except Exception as exc:
+            result.message = str(exc)
+            result.snapshots_captured = captured
+            self.get_logger().error(f'Capture failed: {exc}')
+            if goal.is_cancel_requested:
+                goal.canceled()
+            else:
+                goal.abort()
+        finally:
+            with self.lock:
+                self.busy = False
+                self.committing = False
+                self.current_scan_id = ''
+        return result
+
+    def save_pcd(self, cloud, output_path, goal):
+        types = {PointField.INT8: ('i1', 'I'), PointField.UINT8: ('u1', 'U'),
+                 PointField.INT16: ('i2', 'I'), PointField.UINT16: ('u2', 'U'),
+                 PointField.INT32: ('i4', 'I'), PointField.UINT32: ('u4', 'U'),
+                 PointField.FLOAT32: ('f4', 'F'), PointField.FLOAT64: ('f8', 'F')}
+        if not cloud.fields or not cloud.width or not cloud.height:
+            raise ValueError('Cannot save an empty cloud')
+        source_fields, packed_fields, names, sizes, kinds, counts = [], [], [], [], [], []
+        for field in cloud.fields:
+            if (field.datatype not in types or not field.name or any(c.isspace() for c in field.name)
+                    or field.name in names or field.count < 1):
+                raise ValueError('Cloud has unsupported or duplicate fields')
+            code, kind = types[field.datatype]
+            dtype = np.dtype(('>' if cloud.is_bigendian else '<') + code)
+            if field.offset + dtype.itemsize * field.count > cloud.point_step:
+                raise ValueError('Invalid cloud field offset')
+            shape = () if field.count == 1 else (field.count,)
+            source_fields.append((field.name, dtype, shape))
+            packed_fields.append((field.name, dtype.newbyteorder('<'), shape))
+            names.append(field.name)
+            sizes.append(str(dtype.itemsize))
+            kinds.append(kind)
+            counts.append(str(field.count))
+        if (cloud.row_step < cloud.width * cloud.point_step or
+                len(cloud.data) != cloud.height * cloud.row_step):
+            raise ValueError('Invalid cloud data layout')
+        source_dtype = np.dtype({'names': names, 'formats': [x[1:] if x[2] else x[1] for x in source_fields],
+                                 'offsets': [f.offset for f in cloud.fields], 'itemsize': cloud.point_step})
+        points = np.ndarray((cloud.height, cloud.width), dtype=source_dtype, buffer=cloud.data,
+                            strides=(cloud.row_step, cloud.point_step))
+        packed = np.empty(points.shape, dtype=np.dtype(packed_fields))
+        for name in names:
+            packed[name] = points[name]
+        header = ('# .PCD v0.7\nVERSION 0.7\nFIELDS ' + ' '.join(names) +
+                  '\nSIZE ' + ' '.join(sizes) + '\nTYPE ' + ' '.join(kinds) +
+                  '\nCOUNT ' + ' '.join(counts) + f'\nWIDTH {cloud.width}\nHEIGHT {cloud.height}' +
+                  f'\nVIEWPOINT 0 0 0 1 0 0 0\nPOINTS {cloud.width * cloud.height}\nDATA binary\n')
+        temp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=str(Path(output_path).parent), prefix='.capture_', delete=False) as file:
+                temp_path = file.name
+                file.write(header.encode('ascii'))
+                file.write(packed.tobytes())
+                file.flush()
+                os.fsync(file.fileno())
+            with self.lock:
+                self.check_cancel(goal)
+                self.committing = True
+            os.link(temp_path, output_path)
+        finally:
+            if temp_path is not None:
+                os.unlink(temp_path)
+
+
+def main():
+    rclpy.init()
+    node = CapturePointCloudNode()
+    executor = MultiThreadedExecutor(num_threads=4)
+    executor.add_node(node)
+    try:
+        executor.spin()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        executor.shutdown()
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

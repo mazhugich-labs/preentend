@@ -1,8 +1,0 @@
-# Scan the configured poses and add the result to the accumulated cloud.
----
-sensor_msgs/PointCloud2 cloud
-string message
----
-uint32 completed_poses
-uint32 total_poses
-string status
