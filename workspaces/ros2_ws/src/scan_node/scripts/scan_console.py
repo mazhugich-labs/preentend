@@ -21,6 +21,9 @@ from moveit_msgs.msg import (
     PlanningSceneComponents,
 )
 from moveit_msgs.srv import GetPlanningScene
+from preentend_interfaces.srv import BuildVehicleModel
+from preentend_trajectory_planner.mesh_io import read_mesh
+from preentend_trajectory_planner.vehicle_preview import vehicle_marker, vehicle_preview_publisher
 from PyQt5.QtCore import QTimer
 from PyQt5.QtWidgets import (
     QApplication,
@@ -38,9 +41,9 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from sensor_msgs.msg import PointCloud2
 from sensor_msgs_py import point_cloud2
-from std_msgs.msg import Header
+from std_msgs.msg import Header, String
 from std_srvs.srv import Trigger
-from tf2_ros import Buffer, TransformListener
+from tf2_ros import Buffer, TransformException, TransformListener
 
 
 def save_ply(path, points):
@@ -231,6 +234,9 @@ class ScanNode(Node):
         super().__init__("scan_console")
         self.declare_parameter("config_file", "")
         self.declare_parameter("output_root", "/ros2_ws/scans")
+        self.gui = self.declare_parameter("gui", True).value
+        self.autostart = self.declare_parameter("autostart", False).value
+        self.park_after_scan = self.declare_parameter("park_after_scan", False).value
         config_file = self.get_parameter("config_file").value
         with open(config_file, encoding="utf-8") as stream:
             self.config = yaml.safe_load(stream)
@@ -251,7 +257,7 @@ class ScanNode(Node):
             )
             for side in ("left", "right")
         }
-        self._preview_last = {"left": 0.0, "right": 0.0}
+        self.model_preview = vehicle_preview_publisher(self)
 
         self.move_client = ActionClient(self, MoveGroup, "/move_action")
         self.controllers = {
@@ -261,6 +267,7 @@ class ScanNode(Node):
             for side in ("left", "right")
         }
         self.scene_client = self.create_client(GetPlanningScene, "/get_planning_scene")
+        self.model_client = self.create_client(BuildVehicleModel, "/trajectory_planner/build_vehicle_model")
         self.tf_buffer = Buffer(cache_time=Duration(seconds=30))
         self.tf_listener = TransformListener(self.tf_buffer, self, spin_thread=False)
         self._cloud_lock = threading.Condition()
@@ -279,6 +286,7 @@ class ScanNode(Node):
 
         self._state_lock = threading.Lock()
         self._active = False
+        self._finalizing = False
         self._cancel = threading.Event()
         self._goal_handle = None
         self._worker = None
@@ -286,8 +294,13 @@ class ScanNode(Node):
         self._progress = 0
         self._total = len(self.config["rail_positions"]) * len(self.config["levels"]) * 2
         self._output_path = ""
+        self.create_timer(.5, self._publish_preview)
         self.create_service(Trigger, "/scan/start", self._start_service)
         self.create_service(Trigger, "/scan/stop", self._stop_service)
+        self.result = self.create_publisher(String, "/scan/result",
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.status = self.create_publisher(String, "/scan/status",
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
 
     def _validate_config(self):
         cfg = self.config
@@ -315,10 +328,20 @@ class ScanNode(Node):
             self._clouds[side] = message
             self._cloud_seq[side] += 1
             self._cloud_lock.notify_all()
-        now = time.monotonic()
-        if self._active and now - self._preview_last[side] >= 0.5:
-            self.preview_publishers[side].publish(message)
-            self._preview_last[side] = now
+
+    def _publish_preview(self):
+        if not self._active or self._finalizing:
+            return
+        with self._cloud_lock:
+            clouds = self._clouds.copy()
+        for side, cloud in clouds.items():
+            try:
+                points, _ = self._points_in_world(cloud, timeout=Duration())
+            except TransformException:
+                # The transform for the latest camera frame may still be in transit.
+                continue
+            header = Header(frame_id="world", stamp=cloud.header.stamp)
+            self.preview_publishers[side].publish(point_cloud2.create_cloud_xyz32(header, points))
 
     def _publish_car(self, points):
         header = Header()
@@ -328,7 +351,7 @@ class ScanNode(Node):
 
     def state(self):
         with self._state_lock:
-            return self._phase, self._progress, self._total, self._output_path, self._active
+            return self._phase, self._progress, self._total, self._output_path, self._active, self._finalizing
 
     def _set_state(self, phase=None, progress=None, output_path=None):
         with self._state_lock:
@@ -338,6 +361,8 @@ class ScanNode(Node):
                 self._progress = progress
             if output_path is not None:
                 self._output_path = str(output_path)
+            status = dict(detail=self._phase, percent=int(100 * self._progress / self._total))
+        self.status.publish(String(data=json.dumps(status, ensure_ascii=False)))
 
     def start_scan(self):
         with self._state_lock:
@@ -347,7 +372,8 @@ class ScanNode(Node):
             self._progress = 0
             self._phase = "Подключение к MoveIt…"
             self._output_path = ""
-        self._cancel.clear()
+            self._cancel.clear()
+        self.model_preview.publish(vehicle_marker())
         self._publish_car(np.empty((0, 3), dtype=np.float32))
         self._worker = threading.Thread(target=self._run_scan, daemon=True)
         self._worker.start()
@@ -357,9 +383,11 @@ class ScanNode(Node):
         with self._state_lock:
             if not self._active:
                 return False, "Сканирование не запущено"
+            if self._finalizing:
+                return False, "Захват завершён, строится модель"
             self._phase = "Остановка…"
             goal_handle = self._goal_handle
-        self._cancel.set()
+            self._cancel.set()
         if goal_handle is not None:
             goal_handle.cancel_goal_async()
         return True, "Остановка запрошена"
@@ -377,13 +405,13 @@ class ScanNode(Node):
         response.success, response.message = self.stop_scan()
         return response
 
-    def _wait_future(self, future, timeout):
+    def _wait_future(self, future, timeout, operation="MoveIt"):
         deadline = time.monotonic() + timeout
         while not future.done():
             if self._cancel.is_set():
                 raise InterruptedError("Сканирование остановлено")
             if time.monotonic() > deadline:
-                raise TimeoutError("Превышено время ожидания ответа MoveIt")
+                raise TimeoutError(f"Превышено время ожидания ответа {operation}")
             time.sleep(0.05)
         return future.result()
 
@@ -474,12 +502,12 @@ class ScanNode(Node):
                 self._cloud_lock.wait(timeout=min(remaining, 0.2))
             return self._clouds[side]
 
-    def _points_in_world(self, message):
+    def _points_in_world(self, message, *, timeout=Duration(seconds=3)):
         transform = self.tf_buffer.lookup_transform(
             "world",
             message.header.frame_id,
             Time.from_msg(message.header.stamp),
-            timeout=Duration(seconds=3),
+            timeout=timeout,
         )
         points = point_cloud2.read_points_numpy(
             message, field_names=("x", "y", "z"), skip_nans=True
@@ -518,10 +546,46 @@ class ScanNode(Node):
                     )
         return route
 
+    def _complete_cloud(self, folder, manifest, points):
+        with self._state_lock:
+            if self._cancel.is_set():
+                raise InterruptedError("Сканирование остановлено")
+            self._finalizing = True
+            self._phase = "Построение 3D-модели…"
+        started = time.perf_counter()
+        cloud = folder / "merged.ply"
+        save_ply(cloud, points)
+        self._publish_car(points)
+        if not self.model_client.wait_for_service(timeout_sec=5.0):
+            raise RuntimeError("Сервис построения 3D-модели недоступен")
+        request = BuildVehicleModel.Request(scan_file=str(cloud.resolve()))
+        response = self._wait_future(self.model_client.call_async(request), 60.0, "планировщика")
+        if not response.success:
+            raise RuntimeError(f"Не удалось построить 3D-модель: {response.message}")
+        mesh = Path(response.mesh_file)
+        vertices, _ = read_mesh(mesh)
+        self.model_preview.publish(vehicle_marker(vertices))
+        self._publish_car(points[:0])
+        manifest["model"] = {
+            "file": mesh.name,
+            "elapsed_s": round(time.perf_counter() - started, 3),
+            "build_s": round(response.build_s, 3),
+        }
+        return manifest["model"]["elapsed_s"]
+
+    def _home_waypoints(self):
+        request = GetPlanningScene.Request()
+        request.components.components = PlanningSceneComponents.ROBOT_STATE
+        state = self._wait_future(self.scene_client.call_async(request), 5., "положений роботов")
+        joints = dict(zip(state.scene.robot_state.joint_state.name, state.scene.robot_state.joint_state.position))
+        return [dict(robot=side, joints=[joints[name] for name in self._joint_names(side)])
+                for side in self.controllers]
+
     def _run_scan(self):
         folder = None
         manifest = None
         all_points = []
+        result = "error"
         try:
             self._set_state(phase="Ожидание MoveIt и контроллеров…")
             if not self.move_client.wait_for_server(timeout_sec=30.0):
@@ -542,6 +606,7 @@ class ScanNode(Node):
                 time.sleep(0.2)
             else:
                 raise RuntimeError("Объект коллизии car ещё не добавлен в MoveIt")
+            home = self._home_waypoints() if self.park_after_scan else None
             self.output_root.mkdir(parents=True, exist_ok=True)
             folder = self.output_root / datetime.now().strftime("scan_%Y%m%d_%H%M%S_%f")
             folder.mkdir()
@@ -609,6 +674,9 @@ class ScanNode(Node):
                         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
                     )
 
+            if home:
+                self._set_state(phase="Возврат роботов в исходное положение…")
+                self._move_pair(home)
             if not all_points:
                 raise RuntimeError("Камеры не получили точек в заданной области scan_bounds")
             merged = np.concatenate(all_points, axis=0)
@@ -639,15 +707,16 @@ class ScanNode(Node):
             )
             save_ply(folder / "reconstructed_only.ply", estimated)
             car_points = np.concatenate((measured, estimated))
-            save_ply(folder / "merged.ply", car_points)
             manifest["raw_merged_points"] = int(len(merged))
             manifest["measured_points"] = int(len(measured))
             manifest["reconstructed_points"] = int(len(estimated))
             manifest["merged_points"] = int(len(car_points))
-            self._publish_car(car_points)
+            elapsed = self._complete_cloud(folder, manifest, car_points)
             manifest["status"] = "complete"
-            self._set_state(phase=f"Готово: {len(car_points)} точек автомобиля, {folder}")
+            result = "complete"
+            self._set_state(phase=f"Готово: {len(car_points)} точек, 3D-модель за {elapsed:.2f} с")
         except InterruptedError:
+            result = "cancelled"
             if manifest is not None:
                 manifest["status"] = "cancelled"
             self._set_state(phase="Сканирование остановлено")
@@ -664,6 +733,9 @@ class ScanNode(Node):
                 )
             with self._state_lock:
                 self._active = False
+                self._finalizing = False
+            self.result.publish(String(data=json.dumps(
+                dict(status=result, directory=str(folder or ""), detail=self.state()[0]), ensure_ascii=False)))
 
 
 class ScanWindow(QWidget):
@@ -690,34 +762,41 @@ class ScanWindow(QWidget):
         self.refresh()
 
     def refresh(self):
-        phase, done, total, path, active = self.node.state()
+        phase, done, total, path, active, finalizing = self.node.state()
         self.status.setText(phase)
         self.progress.setMaximum(total)
         self.progress.setValue(done)
         self.start_button.setEnabled(not active)
-        self.stop_button.setEnabled(active)
+        self.stop_button.setEnabled(active and not finalizing)
         self.path.setText(f"Файлы: {path}" if path else "Файлы появятся после запуска")
 
 
 def main():
     rclpy.init()
-    app = QApplication([])
     node = ScanNode()
     executor = MultiThreadedExecutor(num_threads=2)
     executor.add_node(node)
-    ros_thread = threading.Thread(target=executor.spin, daemon=True)
-    ros_thread.start()
-    window = ScanWindow(node)
-    window.show()
+    if node.autostart:
+        node.start_scan()
     try:
-        app.exec_()
+        if node.gui:
+            app = QApplication([])
+            ros_thread = threading.Thread(target=executor.spin, daemon=True)
+            ros_thread.start()
+            window = ScanWindow(node)
+            window.show()
+            app.exec_()
+        else:
+            executor.spin()
+    except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
+        pass
     finally:
         if node.state()[4]:
             node.stop_scan()
             node.wait_for_scan_stop(timeout=5.0)
         executor.shutdown(timeout_sec=2.0)
         node.destroy_node()
-        rclpy.shutdown()
+        rclpy.try_shutdown()
 
 
 if __name__ == "__main__":

@@ -1,0 +1,6 @@
+string scan_file
+---
+bool success
+string message
+string mesh_file
+float64 build_s

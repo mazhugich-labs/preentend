@@ -6,6 +6,8 @@
   <maintainer email="mazhugich.labs@gmail.com">mazhugich-labs</maintainer>
   <license>BSD-3-Clause</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>preentend_interfaces</exec_depend>
+  <exec_depend>preentend_trajectory_planner</exec_depend>
   <exec_depend>preentend_moveit_config</exec_depend>
   <exec_depend>preentend_gazebo</exec_depend>
   <exec_depend>preentend_controller</exec_depend>
@@ -30,6 +32,8 @@
   <exec_depend>python3-pyqt5</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
+  <test_depend>ament_cmake_pytest</test_depend>
+  <test_depend>visualization_msgs</test_depend>
   <export>
     <build_type>ament_cmake</build_type>
     <gazebo_ros gazebo_model_path="${prefix}/../" />

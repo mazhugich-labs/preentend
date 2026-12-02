@@ -1,0 +1,24 @@
+# Measured from mock_end_effector.stl in end_effector_link (metres).
+# IDs refer to visible geometry. The mesh carries no fluid-system labels.
+# For this simulation all three sets spray along local +X. The wide fan
+# axis is assumed to be local Z, parallel to the long side of the tool.
+outlets:
+  round:
+    - [0.344, -0.040, -0.025]
+    - [0.344, -0.040,  0.095]
+    - [0.344, -0.040,  0.215]
+    - [0.344, -0.040,  0.335]
+  flat:
+    - [0.2895, 0.040, -0.045]
+    - [0.2895, 0.040,  0.035]
+    - [0.2895, 0.040,  0.115]
+    - [0.2895, 0.040,  0.195]
+    - [0.2895, 0.040,  0.275]
+    - [0.2895, 0.040,  0.355]
+  tube:
+    - [0.395, -0.060, -0.110]
+    - [0.395,  0.060, -0.110]
+    - [0.395, -0.097,  0.155]
+    - [0.395,  0.097,  0.155]
+    - [0.395, -0.040,  0.420]
+    - [0.395,  0.040,  0.420]

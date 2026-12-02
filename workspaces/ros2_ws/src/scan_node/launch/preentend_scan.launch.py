@@ -3,11 +3,13 @@ import os
 from pathlib import Path
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.conditions import IfCondition, UnlessCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
-from launch_ros.substitutions import FindPackageShare
+from launch_ros.parameter_descriptions import ParameterValue
+from launch_ros.substitutions import FindPackagePrefix, FindPackageShare
 from moveit_configs_utils import MoveItConfigsBuilder
 
 
@@ -61,9 +63,10 @@ def _scan_moveit_config():
 
 
 def generate_launch_description():
-    _check_previous_simulation()
     scan_config = LaunchConfiguration("scan_config")
     scan_output = LaunchConfiguration("scan_output")
+    gui = LaunchConfiguration("gui")
+    own_scene = UnlessCondition(LaunchConfiguration("external_scene"))
     moveit_config = _scan_moveit_config()
 
     gazebo = IncludeLaunchDescription(
@@ -72,7 +75,10 @@ def generate_launch_description():
                 [FindPackageShare("preentend_gazebo"), "launch", "_gazebo.launch.py"]
             )
         ),
+        condition=own_scene,
         launch_arguments={
+            "gui": gui,
+            "on_exit_shutdown": "true",
             "world": PathJoinSubstitution(
                 [FindPackageShare("preentend_scan"), "worlds", "scan_world.sdf"]
             )
@@ -84,6 +90,7 @@ def generate_launch_description():
                 [FindPackageShare("preentend_controller"), "launch", "_ros2_control.launch.py"]
             )
         ),
+        condition=own_scene,
         launch_arguments={"hardware_plugin": "gz_ros2_control/GazeboSimSystem"}.items(),
     )
 
@@ -91,6 +98,12 @@ def generate_launch_description():
         package="moveit_ros_move_group",
         executable="move_group",
         output="screen",
+        # Keep the controller plugin mapped while Jazzy destroys its ROS callback groups.
+        additional_env={"LD_PRELOAD": [
+            PathJoinSubstitution([FindPackagePrefix("moveit_simple_controller_manager"), "lib",
+                                  "libmoveit_simple_controller_manager.so"]),
+            ":", EnvironmentVariable("LD_PRELOAD", default_value=""),
+        ]},
         parameters=[
             moveit_config.to_dict(),
             {
@@ -103,18 +116,15 @@ def generate_launch_description():
     collision = Node(
         package="preentend_scan",
         executable="add_car_collision.py",
+        condition=own_scene,
         output="screen",
         parameters=[{"use_sim_time": True}],
     )
     rviz = Node(
         package="rviz2",
         executable="rviz2",
-        arguments=[
-            "-d",
-            PathJoinSubstitution(
-                [FindPackageShare("preentend_scan"), "rviz", "scan.rviz"]
-            ),
-        ],
+        condition=IfCondition(gui),
+        arguments=["-d", LaunchConfiguration("rviz_config")],
         output="screen",
         parameters=[
             moveit_config.robot_description,
@@ -135,12 +145,26 @@ def generate_launch_description():
                 "use_sim_time": True,
                 "config_file": scan_config,
                 "output_root": scan_output,
+                "gui": ParameterValue(LaunchConfiguration("scan_panel"), value_type=bool),
+                "park_after_scan": ParameterValue(LaunchConfiguration("external_scene"), value_type=bool),
+                "autostart": ParameterValue(LaunchConfiguration("autostart"), value_type=bool),
             }
         ],
+    )
+    trajectory_planner = Node(
+        package="preentend_trajectory_planner",
+        executable="trajectory_planner",
+        output="screen",
     )
 
     return LaunchDescription(
         [
+            DeclareLaunchArgument("gui", default_value="true", choices=["true", "false"]),
+            DeclareLaunchArgument("external_scene", default_value="false", choices=["true", "false"]),
+            DeclareLaunchArgument("scan_panel", default_value=gui, choices=["true", "false"]),
+            DeclareLaunchArgument("rviz_config", default_value=PathJoinSubstitution(
+                [FindPackageShare("preentend_scan"), "rviz", "scan.rviz"])),
+            DeclareLaunchArgument("autostart", default_value="false", choices=["true", "false"]),
             DeclareLaunchArgument(
                 "scan_config",
                 default_value=PathJoinSubstitution(
@@ -148,11 +172,13 @@ def generate_launch_description():
                 ),
             ),
             DeclareLaunchArgument("scan_output", default_value="/ros2_ws/scans"),
+            OpaqueFunction(function=lambda _: _check_previous_simulation(), condition=own_scene),
             gazebo,
             ros2_control,
             move_group,
             collision,
             rviz,
+            trajectory_planner,
             console,
         ]
     )

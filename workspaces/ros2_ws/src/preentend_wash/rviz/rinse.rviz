@@ -1,0 +1,117 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Live Left Depth
+      Enabled: true
+      Decay Time: 1
+      Axis: Z
+      Color Transformer: AxisColor
+      Position Transformer: XYZ
+      Size (m): 0.01
+      Style: Flat Squares
+      Topic: {Value: /scan/left_preview, Depth: 5, Durability Policy: Volatile, History Policy: Keep Last, Reliability Policy: Reliable}
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Live Right Depth
+      Enabled: true
+      Decay Time: 1
+      Axis: Z
+      Color Transformer: AxisColor
+      Position Transformer: XYZ
+      Size (m): 0.01
+      Style: Flat Squares
+      Topic: {Value: /scan/right_preview, Depth: 5, Durability Policy: Volatile, History Policy: Keep Last, Reliability Policy: Reliable}
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Scanned Car
+      Enabled: true
+      Decay Time: 0
+      Axis: Z
+      Color Transformer: AxisColor
+      Position Transformer: XYZ
+      Size (m): 0.01
+      Style: Flat Squares
+      Topic: {Value: /scan/car_points, Depth: 1, Durability Policy: Transient Local, History Policy: Keep Last, Reliability Policy: Reliable}
+    - Class: rviz_default_plugins/Image
+      Name: Left RGB
+      Enabled: true
+      Topic: /left_camera/color/image_raw
+    - Class: rviz_default_plugins/Image
+      Name: Right RGB
+      Enabled: true
+      Topic: /right_camera/color/image_raw
+    - Class: rviz_default_plugins/Marker
+      Name: Vehicle model
+      Enabled: true
+      Topic: {Value: /scan/vehicle_model, Reliability Policy: Reliable, Durability Policy: Transient Local}
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Rinse TCP path and targets
+      Enabled: true
+      Topic: {Value: /wash_rinse/plan_work, Reliability Policy: Reliable, Durability Policy: Transient Local}
+    - Class: rviz_default_plugins/MarkerArray
+      Name: XYZ at program targets
+      Enabled: true
+      Topic: {Value: /wash_rinse/plan_attitudes, Reliability Policy: Reliable, Durability Policy: Transient Local}
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Uncovered and unknown
+      Enabled: false
+      Topic: {Value: /wash_rinse/plan_diagnostics, Reliability Policy: Reliable, Durability Policy: Transient Local}
+    - Class: rviz_default_plugins/RobotModel
+      Name: Live manipulators
+      Enabled: true
+      Description Source: Topic
+      Description Topic: {Value: /robot_description, Reliability Policy: Reliable, Durability Policy: Transient Local}
+      Visual Enabled: true
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Executed rinse TCP
+      Enabled: false
+      Topic: {Value: /wash_rinse/plan_executed, Reliability Policy: Reliable, Durability Policy: Transient Local}
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Dry TCP connections
+      Enabled: false
+      Topic: {Value: /wash_rinse/plan_transfers, Reliability Policy: Reliable, Durability Policy: Transient Local}
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Spray projection
+      Enabled: true
+      Topic: {Value: /wash_rinse/plan_spray, Reliability Policy: Reliable, Durability Policy: Transient Local}
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Interact
+      Hide Inactive Objects: true
+    - Class: rviz_default_plugins/FocusCamera
+  Current Tool: rviz_default_plugins/MoveCamera
+  Enabled: true
+  Global Options:
+    Fixed Frame: world
+    Background Color: 28; 34; 44
+    Frame Rate: 30
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Target Frame: world
+      Distance: 7.8
+      Focal Point: {X: 0.45, Y: 0.0, Z: 0.90}
+      Pitch: 0.75
+      Yaw: 0.78
+    Saved:
+      - Class: rviz_default_plugins/TopDownOrtho
+        Name: Vehicle overhead
+        Target Frame: world
+        Scale: 115
+        X: 0.45
+        Y: 0.0
+        Angle: 0.0
+      - Class: rviz_default_plugins/Orbit
+        Name: Vehicle side
+        Target Frame: world
+        Distance: 7.8
+        Focal Point: {X: 0.45, Y: 0.0, Z: 0.80}
+        Pitch: 0.0
+        Yaw: 1.5708
+Window Geometry:
+  Width: 1520
+  Height: 815

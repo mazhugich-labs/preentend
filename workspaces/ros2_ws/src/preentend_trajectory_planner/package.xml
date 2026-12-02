@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>preentend_trajectory_planner</name>
+  <version>0.1.0</version>
+  <description>Wraps a closed membrane around a vehicle scan for trajectory planning</description>
+  <maintainer email="mazhugich.labs@gmail.com">mazhugich-labs</maintainer>
+  <license>BSD-3-Clause</license>
+  <buildtool_depend>ament_python</buildtool_depend>
+  <exec_depend>preentend_interfaces</exec_depend>
+  <exec_depend>preentend_description</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>visualization_msgs</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-scipy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

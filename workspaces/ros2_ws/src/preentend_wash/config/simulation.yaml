@@ -1,0 +1,38 @@
+# The scanner outputs XYZ in world coordinates, in metres.
+workspace_bounds_m:
+  min: [-3.25, -1.60, 0.0]
+  max: [3.25, 1.60, 2.70]
+
+geometry:
+  voxel_m: 0.025
+  envelope_cell_m: 0.035
+  envelope_quantile: 0.85
+  normal_radius_m: 0.09
+  min_neighbors: 8
+  max_roughness: 0.09
+  lower_height_fraction: 0.25
+  gap_cell_m: 0.06
+  report_gap_area_m2: 0.05
+
+# Illustrative profiles for simulation and future route planning.
+# Incidence is measured from the outward surface normal toward the nozzle.
+operations:
+  foam:
+    medium: foam
+    distance_m: [0.25, 0.60]
+    incidence_deg: [0, 50]
+    speed_m_s: [0.10, 0.35]
+    footprint: {shape: flat_fan, opening_deg: [65, 12]}
+    dwell_s: [15, 60]
+  rinse:
+    medium: water
+    distance_m: [0.25, 0.55]
+    incidence_deg: [0, 40]
+    speed_m_s: [0.10, 0.30]
+    footprint: {shape: flat_fan, opening_deg: [40, 8]}
+  dry:
+    medium: air
+    distance_m: [0.20, 0.55]
+    incidence_deg: [15, 65]
+    speed_m_s: [0.08, 0.30]
+    footprint: {shape: ellipse, opening_deg: [55, 25]}
