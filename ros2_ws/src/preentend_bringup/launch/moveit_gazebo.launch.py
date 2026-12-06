@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import shlex
 
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import get_package_prefix, get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
@@ -93,7 +93,6 @@ def _joint_state_broadcaster(controllers_file, attempt=1):
 
 def _setup(context):
     description_share = Path(get_package_share_directory("preentend_description"))
-    perception_share = Path(get_package_share_directory("preentend_perception"))
     bringup_share = Path(get_package_share_directory("preentend_bringup"))
     controllers_file = str(description_share / "config" / "ros2_controllers.yaml")
     config = (
@@ -109,7 +108,7 @@ def _setup(context):
             default_planning_pipeline="ompl",
         )
         .trajectory_execution(file_path="config/moveit_controllers.yaml")
-        .sensors_3d(file_path=str(perception_share / "config" / "sensors_3d.yaml"))
+        .sensors_3d(file_path=str(description_share / "config" / "sensors_3d.yaml"))
         .to_moveit_configs()
     )
     sim_time = {"use_sim_time": True}
@@ -158,24 +157,6 @@ def _setup(context):
             output="screen",
         ),
         spawn_robot,
-        Node(
-            package="preentend_perception",
-            executable="pc2_preprocessor",
-            parameters=[str(perception_share / "config" / "pc2_preprocessor.yaml"), sim_time],
-            output="screen",
-        ),
-        Node(
-            package="preentend_perception",
-            executable="scan_split_polygon",
-            parameters=[str(perception_share / "config" / "scan_split_polygon.yaml"), sim_time],
-            output="screen",
-        ),
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                str(perception_share / "launch" / "capture_point_cloud.launch.py")
-            ),
-            launch_arguments={"use_sim_time": "true"}.items(),
-        ),
         Node(
             package="ros_gz_bridge",
             executable="parameter_bridge",

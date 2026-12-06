@@ -1,0 +1,9 @@
+string plan_name
+---
+bool status
+string message
+string output_directory
+---
+string phase
+uint32 step_index
+string source

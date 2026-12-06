@@ -1,0 +1,25 @@
+octomap_frame: base_link
+octomap_resolution: 0.05
+sensors:
+  - robot_1_camera
+  - robot_2_camera
+robot_1_camera:
+  sensor_plugin: occupancy_map_monitor/PointCloudOctomapUpdater
+  point_cloud_topic: /camera/robot_1/depth/points
+  max_range: 10.0
+  # This also controls the density of filtered_points used for scanning.
+  point_subsample: 4
+  padding_offset: 0.05
+  padding_scale: 1.05
+  max_update_rate: 5.0
+  filtered_cloud_topic: /camera/robot_1/depth/points/filtered
+robot_2_camera:
+  sensor_plugin: occupancy_map_monitor/PointCloudOctomapUpdater
+  point_cloud_topic: /camera/robot_2/depth/points
+  max_range: 10.0
+  # This also controls the density of filtered_points used for scanning.
+  point_subsample: 4
+  padding_offset: 0.05
+  padding_scale: 1.05
+  max_update_rate: 5.0
+  filtered_cloud_topic: /camera/robot_2/depth/points/filtered

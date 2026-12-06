@@ -1,6 +1,0 @@
-snapshot_preprocessor:
-  ros__parameters:
-    input_topics:
-      - /camera/robot_1/depth/points/filtered
-      - /camera/robot_2/depth/points/filtered
-    target_frame: base_link

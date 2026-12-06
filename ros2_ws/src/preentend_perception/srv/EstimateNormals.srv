@@ -1,5 +1,0 @@
-sensor_msgs/PointCloud2 cloud
----
-bool success
-string message
-sensor_msgs/PointCloud2 cloud

@@ -1,0 +1,6 @@
+sensor_msgs/PointCloud2[] point_clouds
+string target_frame
+float64 leaf_size 0.05
+---
+bool status
+sensor_msgs/PointCloud2 fused_point_clouds

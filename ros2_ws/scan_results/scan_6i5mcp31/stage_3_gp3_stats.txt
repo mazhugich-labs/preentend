@@ -1,0 +1,4 @@
+Faces retained: 10073
+Degenerate faces discarded: 0
+Duplicate faces discarded: 0
+Faces discarded to avoid non-manifold edges: 2

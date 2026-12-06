@@ -1,0 +1,9 @@
+<library path="custom_perception_processing_stages">
+  <class name="custom_perception/Voxel" type="custom_perception::VoxelStage" base_class_type="custom_perception::ProcessingStage"/>
+  <class name="custom_perception/MovingLeastSquares" type="custom_perception::MovingLeastSquaresStage" base_class_type="custom_perception::ProcessingStage"/>
+  <class name="custom_perception/Membrane" type="custom_perception::MembraneStage" base_class_type="custom_perception::ProcessingStage"/>
+  <class name="custom_perception/GP3" type="custom_perception::GP3Stage" base_class_type="custom_perception::ProcessingStage"/>
+  <class name="custom_perception/Poisson" type="custom_perception::PoissonStage" base_class_type="custom_perception::ProcessingStage"/>
+  <class name="custom_perception/ValidateMesh" type="custom_perception::MeshValidationStage" base_class_type="custom_perception::ProcessingStage"/>
+  <class name="custom_perception/ValidateClosedMesh" type="custom_perception::ClosedMeshValidationStage" base_class_type="custom_perception::ProcessingStage"/>
+</library>

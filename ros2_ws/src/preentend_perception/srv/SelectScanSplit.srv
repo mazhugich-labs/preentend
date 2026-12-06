@@ -1,6 +1,0 @@
-string session_id
-string scan_id
----
-bool success
-string message
-geometry_msgs/PolygonStamped polygon

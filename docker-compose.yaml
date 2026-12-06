@@ -9,7 +9,6 @@ services:
     group_add:
       - "44"
       - "990"
-    container_name: ${PROJECT_NAME}-ros2
     network_mode: host
     tty: true
     stdin_open: true

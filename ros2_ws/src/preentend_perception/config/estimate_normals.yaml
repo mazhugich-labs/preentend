@@ -1,3 +1,0 @@
-estimate_normals:
-  ros__parameters:
-    k_neighbors: 20

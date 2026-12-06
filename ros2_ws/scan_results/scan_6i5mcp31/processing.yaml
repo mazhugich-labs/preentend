@@ -1,0 +1,17 @@
+target_frame: base_link
+pipeline:
+  - plugin: custom_perception/Voxel
+    options:
+      leaf_size: 0.05
+  - plugin: custom_perception/MovingLeastSquares
+    options:
+      search_radius: 0.1
+      viewpoint:
+        - 0.0
+        - 0.0
+        - 0.0
+  - plugin: custom_perception/GP3
+    options:
+      search_radius: 0.15
+      mu: 2.5
+  - plugin: custom_perception/ValidateMesh
