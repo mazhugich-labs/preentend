@@ -1,9 +1,0 @@
-sensor_msgs/PointCloud2[] point_clouds
-geometry_msgs/TransformStamped[] transforms
-string target_frame
-string pipeline_yaml
-string output_directory
----
-bool status
-string message
-bool mesh_is_closed

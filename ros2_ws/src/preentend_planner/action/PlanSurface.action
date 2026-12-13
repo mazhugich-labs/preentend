@@ -1,0 +1,28 @@
+# Exactly one input: a mesh file, or a successful perception scan's directory.
+string mesh_path
+string scan_directory
+# Empty reads the frame from the processing manifest beside the mesh.
+string frame_id
+# Empty uses the node's config_file.
+string config_file
+# Empty uses the selected program in a path-family configuration.
+string program
+# Parent directory; empty creates <mesh_directory>/trajectories/plan_<id>/.
+string output_directory
+bool return_paths false
+---
+bool success
+string message
+string output_directory
+string trajectories_path
+geometry_msgs/Pose fitted_box_pose
+geometry_msgs/Vector3 fitted_box_size
+uint32 segment_count
+uint32 waypoint_count
+preentend_planner/SurfacePath[] trajectories
+---
+string stage
+string pattern
+uint32 completed_patterns
+uint32 total_patterns
+string message

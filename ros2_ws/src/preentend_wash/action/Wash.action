@@ -1,0 +1,18 @@
+# Supply a successful surface-plan file, or a successful perception scan to plan first.
+string trajectories_path
+string scan_directory
+string program
+string output_directory
+---
+bool success
+string message
+string output_directory
+string merged_paths_path
+string joint_trajectory_path
+uint32 waypoint_count
+float64 duration
+---
+string stage
+uint32 completed_waypoints
+uint32 total_waypoints
+string message

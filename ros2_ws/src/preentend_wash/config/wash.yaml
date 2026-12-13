@@ -1,0 +1,68 @@
+/**:
+  ros__parameters:
+    robot_1_side: left
+    robot_2_side: right
+    front_endpoint: start
+    # Plan free, collision-checked joint motion between surface passes.
+    allow_reposition_between_passes: true
+    # Signed TCP +Y follows travel during surface passes; locks axial IK rotation.
+    tcp_y_tangent: true
+    point_spacing: 0.05
+    angular_spacing: 0.05
+    endpoint_tolerance: 0.001
+    # Geometric tool +Z is the modeled sprayer's actual TCP +X.
+    tcp_rotation_rpy: [0.0, -1.5707963267948966, 0.0]
+    max_waypoints: 20000
+    combined_group: preentend
+    robot_1_group: robot_1
+    robot_2_group: robot_2
+    robot_1_tip: robot_1_eef_tcp
+    robot_2_tip: robot_2_eef_tcp
+    robot_1_track: robot_1_ea_track_link_joint
+    robot_2_track: robot_2_ea_track_link_joint
+    track_seed_follow_tcp: true
+    velocity_scaling: 1.0
+    acceleration_scaling: 1.0
+    # Absolute TCP speed target for both robots, including approaches/transfers (m/s).
+    cartesian_speed: 0.4
+    angular_speed: 1.0  # rad/s; local joint/acceleration limits can require lower speed.
+    ik_timeout: 0.05
+    first_ik_attempts: 96
+    path_planning_attempts: 3
+    ik_search_width: 6
+    ik_diversity_weight: 0.2
+    local_ik_timeout: 0.003
+    recovery_ik_timeout: 0.02
+    # Used only by goals without an orientation lock (e.g. tcp_y_tangent: false).
+    allow_axial_rotation: true
+    axial_rotation_step: 0.1
+    max_axial_rotation: 6.283185307179586
+    preferred_wrist_distance: 1.4
+    wrist_distance_weight: 0.1
+    normal_track_weight: 0.5
+    joint_margin_weight: 0.01
+    preferred_self_clearance: 0.2
+    self_clearance_weight: 0.5
+    robot_description_kinematics:
+      robot_1:
+        joints: [robot_1_ea_track_link_joint]
+        robot_1_ea_track_link_joint:
+          weight: 0.05
+      robot_2:
+        joints: [robot_2_ea_track_link_joint]
+        robot_2_ea_track_link_joint:
+          weight: 0.05
+    max_revolute_jump: 0.3
+    max_prismatic_jump: 0.1
+    collision_revolute_step: 0.02
+    collision_prismatic_step: 0.01
+    position_tolerance: 0.002
+    orientation_tolerance: 0.02
+    require_vehicle_octomap: true
+    planning_timeout: 300.0
+    dependency_timeout: 15.0
+    execution_timeout: 3600.0
+    approach_planning_time: 15.0
+    approach_planning_attempts: 5
+    transfer_planning_retries: 3
+    controller_names: [/preentend_controller]

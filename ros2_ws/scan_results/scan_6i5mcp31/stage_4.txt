@@ -1,4 +1,0 @@
-Faces: 10073
-Boundary edges: 607
-Non-manifold edges: 0
-Closed by edge count: false

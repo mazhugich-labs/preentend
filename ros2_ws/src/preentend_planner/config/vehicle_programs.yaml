@@ -1,0 +1,54 @@
+# All bbox patterns share source endpoints per half; roll changes only the casting direction.
+# Distances are metres, angles radians. Fitted X is longitudinal, Y=0 is the vehicle mid-plane.
+version: 1
+bbox: {method: yaw_pca, minimum_size: 0.0001}
+max_mesh_triangles: 2000000
+max_waypoints: 100000
+require_all_patterns: true
+projection:
+  normal_method: interpolated
+  allow_backfaces: false
+  max_incidence_angle: 1.308996939
+  max_normal_angle: 1.0471975512
+  max_jump: 0.15
+  min_segment_points: 2
+tool:
+  normal_constraint: ray_plane      # Keep tool directions/standoff in each longitudinal path's XZ plane.
+  min_projected_normal: 0.001       # Reject near-zero projections of unit mesh normals.
+  orientation: surface_normal
+  offset_z: 0.20
+  offset_direction: surface_normal
+  roll: 0.0
+shared_endpoints:
+  method: mesh_section        # Follow actual mesh/plane contours around the vehicle ends.
+  extension: 0.6              # Ray search margin and maximum shared endpoint standoff, metres.
+  blend_distance: 0.4         # Smoothly blend the outer path sections, metres along the vehicle.
+  point_spacing: 0.02
+  clearance: 0.20             # Minimum sampled TCP-to-mesh distance on new endpoint sections.
+  normal_smoothing_distance: 0.04
+  position_smoothing_distance: 0.03
+  max_standoff_increase: 0.3 # Bound extra standoff if a concave contour needs it.
+postprocessing:
+  plugin: preentend_planner.postprocessing:PlanarEnvelope
+  parameters:
+    point_spacing: 0.02
+    max_slope: 1.0             # Maximum outward-height change per metre along the vehicle.
+    smoothing_distance: 0.08   # Rounding scale along the path, metres.
+    max_gap: 0.15              # Bridge only short longitudinal gaps on the same mesh component.
+    max_depth_jump: 0.8        # Maximum depth difference across a bridged gap, metres.
+path_family:
+  plugin: preentend_planner.families:MirroredLongitudinal
+  parameters:
+    ground_plane_z: 0.0           # Height of the horizontal ground plane in the mesh frame.
+    point_spacing: 0.05
+    projection_clearance: 0.20    # Move ray origins outside the rotated fitted box.
+    endpoints:                   # Same global source line for 0, 45, 90 degrees and future rolls.
+      mid_plane_offset: 0.25
+      ground_plane_offset: 0.4
+program: quick_rinse
+programs:
+  quick_rinse:
+    hidden_paths: 2               # N intermediate paths per half, plus shared start/end paths.
+  # Future programs share start/end; only change the number between them:
+  # thorough_rinse:
+  #   hidden_paths: 3             # Angles: 0, 22.5, 45, 67.5, 90 degrees.

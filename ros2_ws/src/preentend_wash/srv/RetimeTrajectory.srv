@@ -1,0 +1,13 @@
+# Retiming preserves joint waypoints and checks the resulting controller splines.
+moveit_msgs/RobotTrajectory trajectory
+float64 cartesian_speed
+float64 angular_speed
+float64 velocity_scaling
+float64 acceleration_scaling
+---
+bool success
+string message
+moveit_msgs/RobotTrajectory trajectory
+float64 duration
+float64 max_cartesian_speed
+float64 max_angular_speed

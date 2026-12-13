@@ -1,4 +1,0 @@
-string pipeline_yaml
----
-bool status
-string message

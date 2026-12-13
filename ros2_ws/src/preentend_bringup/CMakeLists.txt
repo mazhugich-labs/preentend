@@ -16,7 +16,11 @@ ament_python_install_package(${PROJECT_NAME})
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   find_package(ament_cmake_pytest REQUIRED)
-  ament_add_pytest_test(test_cars test/test_cars.py)
+  ament_add_pytest_test(test_programs test/test_programs.py ENV ROS_DOMAIN_ID=94 TIMEOUT 60)
+  ament_add_pytest_test(test_scan_sources test/test_scan_sources.py TIMEOUT 30)
+  ament_add_pytest_test(test_planning_pipeline test/test_planning_pipeline.py
+    ENV ROS_DOMAIN_ID=96 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 TIMEOUT 60)
+  ament_add_pytest_test(test_panel test/test_panel.py TIMEOUT 30)
   # the following line skips the linter which checks for copyrights
   # comment the line when a copyright and license is added to all source files
   set(ament_cmake_copyright_FOUND TRUE)
@@ -27,7 +31,7 @@ if(BUILD_TESTING)
   ament_lint_auto_find_test_dependencies()
 endif()
 
-install(DIRECTORY launch rviz DESTINATION share/${PROJECT_NAME})
-install(PROGRAMS scripts/control_gui DESTINATION lib/${PROJECT_NAME})
+install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME})
+install(PROGRAMS scripts/control_panel DESTINATION lib/${PROJECT_NAME})
 
 ament_package()

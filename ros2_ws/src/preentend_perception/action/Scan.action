@@ -1,0 +1,19 @@
+# Empty uses output_directory in the scan configuration.
+string output_directory
+---
+bool success
+string message
+string scan_id
+string output_directory
+string final_cloud_path
+# Acquisition files remain in output_directory; processing files are beneath it.
+string processing_output_directory
+string processed_cloud_path
+string mesh_path
+uint32 completed_targets
+sensor_msgs/PointCloud2 fused_cloud
+---
+uint32 target_index
+uint32 completed_targets
+string stage
+string message

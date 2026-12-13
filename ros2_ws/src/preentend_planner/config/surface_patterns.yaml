@@ -1,0 +1,40 @@
+# Metres and radians. All boxes are relative to the mesh-fitted box, not the planning collision box.
+version: 1
+bbox: {method: yaw_pca, minimum_size: 0.0001}
+max_mesh_triangles: 2000000
+max_waypoints: 100000
+require_all_patterns: true
+projection:
+  normal_method: interpolated  # alternative: triangle
+  allow_backfaces: false
+  max_incidence_angle: 1.308996939  # 75 degrees, measured from the outward ray axis
+  max_normal_angle: 1.0471975512   # split paths across normal changes greater than 60 degrees
+  max_jump: 0.15
+  min_segment_points: 2
+tool:
+  orientation: surface_normal  # alternative: pattern (fixed to the pattern box)
+  offset_z: 0.10               # signed distance AFTER projection, positive outward
+  offset_direction: surface_normal  # alternative: pattern_z
+  roll: 0.0                   # additional local tool-X roll, radians
+patterns:
+  - name: left
+    face: +y
+    box:
+      size: [null, null, null] # full U/V dimensions and inward projection depth; null auto-fits
+      offset: [0.0, 0.0, 0.10] # U/V/Z translation BEFORE projection, relative to the box face
+      roll: 0.0               # signed roll about drawing U (+X), radians
+    drawing: &raster
+      plugin: preentend_planner.patterns:Raster
+      parameters: {line_spacing: 0.3, point_spacing: 0.025, margin: 0.06, serpentine: true}
+  - name: right
+    face: -y
+    drawing: *raster
+  - name: roof
+    face: +z
+    drawing: *raster
+  - name: front
+    face: +x
+    drawing: *raster
+  - name: rear
+    face: -x
+    drawing: *raster

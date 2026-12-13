@@ -1,0 +1,184 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:macro name="wash_bay">
+    <link name="bottom_link">
+      <inertial>
+        <mass value="85.92" />
+        <origin xyz="-6.19319e-16 2.34754e-16 0.0976723" rpy="0 -0 0" />
+        <inertia ixx="198.992" ixy="-6.18283e-14" ixz="3.65433e-14" iyy="462.928" iyz="3.05738e-15"
+          izz="661.347" />
+      </inertial>
+      <visual>
+        <origin xyz="-3.092e-16 -1.44938e-16 7.21645e-16" rpy="0 -0 0" />
+        <geometry>
+          <mesh filename="package://preentend_description/meshes/wash_bay/bottom_link.stl"
+            scale="1 1 1" />
+        </geometry>
+        <material name="0.701961_0.701961_0.701961_0.000000_0.501961">
+          <color rgba="0.701961 0.701961 0.701961 0.498039" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="-3.092e-16 -1.44938e-16 7.21645e-16" rpy="0 -0 0" />
+        <geometry>
+          <mesh filename="package://preentend_description/meshes/wash_bay/bottom_link.stl"
+            scale="1 1 1" />
+        </geometry>
+      </collision>
+    </link>
+    <link name="front_link">
+      <inertial>
+        <mass value="27.36" />
+        <origin xyz="-0.1 -2.7 2.49474" rpy="0 -0 0" />
+        <inertia ixx="139.161" ixy="0" ixz="0" iyy="42.5272" iyz="-1.24351e-14" izz="96.816" />
+      </inertial>
+      <visual>
+        <origin xyz="-3.7 -2.7 -0.2" rpy="0 -0 0" />
+        <geometry>
+          <mesh filename="package://preentend_description/meshes/wash_bay/front_link.stl"
+            scale="1 1 1" />
+        </geometry>
+        <material name="0.901961_0.901961_0.901961_0.000000_0.501961">
+          <color rgba="0.901961 0.901961 0.901961 0.498039" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="-3.7 -2.7 -0.2" rpy="0 -0 0" />
+        <geometry>
+          <mesh filename="package://preentend_description/meshes/wash_bay/front_link.stl"
+            scale="1 1 1" />
+        </geometry>
+      </collision>
+    </link>
+    <link name="left_link">
+      <inertial>
+        <mass value="58.8" />
+        <origin xyz="-3.5 -0.1 2.1" rpy="0 -0 0" />
+        <inertia ixx="86.632" ixy="1.98952e-14" ixz="2.16917e-15" iyy="326.536" iyz="-9.88839e-15"
+          izz="240.296" />
+      </inertial>
+      <visual>
+        <origin xyz="-3.5 -2.7 -0.2" rpy="0 -0 0" />
+        <geometry>
+          <mesh filename="package://preentend_description/meshes/wash_bay/left_link.stl"
+            scale="1 1 1" />
+        </geometry>
+        <material name="0.901961_0.901961_0.901961_0.000000_0.501961">
+          <color rgba="0.901961 0.901961 0.901961 0.498039" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="-3.5 -2.7 -0.2" rpy="0 -0 0" />
+        <geometry>
+          <mesh filename="package://preentend_description/meshes/wash_bay/left_link.stl"
+            scale="1 1 1" />
+        </geometry>
+      </collision>
+    </link>
+    <link name="rear_link">
+      <inertial>
+        <mass value="27.36" />
+        <origin xyz="-0.1 -2.7 2.49474" rpy="0 -0 0" />
+        <inertia ixx="139.161" ixy="1.02148e-15" ixz="0" iyy="42.5272" iyz="-1.23498e-14"
+          izz="96.816" />
+      </inertial>
+      <visual>
+        <origin xyz="3.5 -2.7 -0.2" rpy="0 -0 0" />
+        <geometry>
+          <mesh filename="package://preentend_description/meshes/wash_bay/rear_link.stl"
+            scale="1 1 1" />
+        </geometry>
+        <material name="0.901961_0.901961_0.901961_0.000000_0.501961">
+          <color rgba="0.901961 0.901961 0.901961 0.498039" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="3.5 -2.7 -0.2" rpy="0 -0 0" />
+        <geometry>
+          <mesh filename="package://preentend_description/meshes/wash_bay/rear_link.stl"
+            scale="1 1 1" />
+        </geometry>
+      </collision>
+    </link>
+    <link name="right_link">
+      <inertial>
+        <mass value="58.8" />
+        <origin xyz="3.5 0.1 2.1" rpy="0 -0 0" />
+        <inertia ixx="86.632" ixy="9.63674e-15" ixz="2.16917e-15" iyy="326.536" iyz="0"
+          izz="240.296" />
+      </inertial>
+      <visual>
+        <origin xyz="3.5 2.7 -0.2" rpy="0 -0 0" />
+        <geometry>
+          <mesh filename="package://preentend_description/meshes/wash_bay/right_link.stl"
+            scale="1 1 1" />
+        </geometry>
+        <material name="0.901961_0.901961_0.901961_0.000000_0.501961">
+          <color rgba="0.901961 0.901961 0.901961 0.498039" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="3.5 2.7 -0.2" rpy="0 -0 0" />
+        <geometry>
+          <mesh filename="package://preentend_description/meshes/wash_bay/right_link.stl"
+            scale="1 1 1" />
+        </geometry>
+      </collision>
+    </link>
+    <link name="top_link">
+      <inertial>
+        <mass value="70" />
+        <origin xyz="-3.5 2.5 -0.1" rpy="0 -0 0" />
+        <inertia ixx="146.067" ixy="1.65793e-14" ixz="-9.71963e-15" iyy="286.067" iyz="0"
+          izz="431.667" />
+      </inertial>
+      <visual>
+        <origin xyz="-3.5 2.5 -4.4" rpy="0 -0 0" />
+        <geometry>
+          <mesh filename="package://preentend_description/meshes/wash_bay/top_link.stl"
+            scale="1 1 1" />
+        </geometry>
+        <material name="0.901961_0.901961_0.901961_0.000000_0.501961">
+          <color rgba="0.901961 0.901961 0.901961 0.498039" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="-3.5 2.5 -4.4" rpy="0 -0 0" />
+        <geometry>
+          <mesh filename="package://preentend_description/meshes/wash_bay/top_link.stl"
+            scale="1 1 1" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="fastened_2" type="fixed">
+      <origin xyz="3.7 2.7 0.2" rpy="0 -0 0" />
+      <axis xyz="-0 -0 -1" />
+      <parent link="bottom_link" />
+      <child link="front_link" />
+    </joint>
+    <joint name="fastened_3" type="fixed">
+      <origin xyz="-0.2 0 0" rpy="0 -0 0" />
+      <axis xyz="-0 -0 -1" />
+      <parent link="front_link" />
+      <child link="left_link" />
+    </joint>
+    <joint name="fastened_4" type="fixed">
+      <origin xyz="-7 0 -2.22045e-16" rpy="0 -0 0" />
+      <axis xyz="-0 -0 -1" />
+      <parent link="left_link" />
+      <child link="rear_link" />
+    </joint>
+    <joint name="fastened_5" type="fixed">
+      <origin xyz="0 -5.4 0" rpy="0 -0 0" />
+      <axis xyz="-0 -0 -1" />
+      <parent link="rear_link" />
+      <child link="right_link" />
+    </joint>
+    <joint name="fastened_6" type="fixed">
+      <origin xyz="7 0.2 4.2" rpy="0 -0 0" />
+      <axis xyz="-0 -0 -1" />
+      <parent link="right_link" />
+      <child link="top_link" />
+    </joint>
+  </xacro:macro>
+</robot>

@@ -1,0 +1,11 @@
+sensor_msgs/PointCloud2 cloud
+# Nonnegative padding on EACH face, in metres.
+float64 padding 0.02
+float64 minimum_size 0.01
+---
+bool success
+string message
+std_msgs/Header header
+# Axis-aligned in cloud.header.frame_id; origin is the centre.
+geometry_msgs/Pose pose
+geometry_msgs/Vector3 size

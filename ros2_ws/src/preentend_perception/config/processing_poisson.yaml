@@ -1,0 +1,40 @@
+# Global surface completion profile; estimate unsupported geometry with care.
+version: 1
+max_input_points: 2000000
+max_output_points: 1000000
+max_mesh_triangles: 2000000
+save_intermediate: false
+stages:
+- name: downsample
+  plugin: preentend_perception.processing.filters:VoxelDownsample
+  parameters:
+    voxel_size: 0.02
+- name: cleanup
+  plugin: preentend_perception.processing.filters:StatisticalOutliers
+  parameters:
+    neighbors: 30
+    std_ratio: 2.0
+- name: normals
+  plugin: preentend_perception.processing.normals:KNNNormals
+  parameters:
+    neighbors: 30
+    orientation: consistent_outward
+    orientation_neighbors: 20
+- name: reconstruct
+  plugin: preentend_perception.processing.reconstruction:Poisson
+  parameters:
+    depth: 9
+    threads: 4
+    density_quantile: 0.01
+    max_source_distance: 0.15
+- name: fill_holes
+  plugin: preentend_perception.processing.holes:PlanarHoleFill
+  parameters:
+    max_diameter: 0.16
+    planarity_tolerance: 0.015
+    max_boundary_vertices: 128
+- name: sample
+  plugin: preentend_perception.processing.sampling:UniformSample
+  parameters:
+    spacing: 0.02
+    seed: 0

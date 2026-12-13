@@ -1,0 +1,27 @@
+# Exactly one input mode: a saved scan directory, or clouds already in one fixed frame.
+# Saved scans use all per-topic averages from completed targets, plus their recorded scan ROI.
+string scan_directory
+sensor_msgs/PointCloud2[] clouds
+# Empty uses the node's processing.yaml. Each goal may select another pipeline.
+string pipeline_config
+# Parent directory; each request creates a unique process_<id> subdirectory.
+# Empty uses <scan_directory>/processing, or the node's output_directory for cloud input.
+string output_directory
+# Geometry can be large; file paths are always returned, geometry only when requested.
+bool return_geometry false
+# Force per-stage cloud/mesh exports even when disabled in the pipeline config.
+bool save_intermediate false
+---
+bool success
+string message
+string processing_id
+string output_directory
+string cloud_path
+string mesh_path
+sensor_msgs/PointCloud2 processed_cloud
+shape_msgs/Mesh mesh
+---
+uint32 stage_index
+uint32 total_stages
+string stage
+string message

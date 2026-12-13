@@ -1,9 +1,0 @@
-point_clouds_fusion:
-  ros__parameters:
-    input_topics:
-      - /robot_1/camera/depth/points
-      - /robot_2/camera/depth/points
-    slop: 0.1
-    retries: 5
-    target_frame: base_link
-    voxel_leaf_size: 0.05

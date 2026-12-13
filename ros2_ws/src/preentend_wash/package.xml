@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>preentend_wash</name><version>0.1.0</version>
+  <description>Coordinated surface wash planning and execution for two robots.</description>
+  <maintainer email="mazhugich@todo.todo">mazhugich</maintainer><license>Apache-2.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend><buildtool_depend>ament_cmake_python</buildtool_depend>
+  <build_depend>rosidl_default_generators</build_depend><exec_depend>rosidl_default_runtime</exec_depend>
+  <member_of_group>rosidl_interface_packages</member_of_group>
+  <depend>rclcpp</depend><depend>rclcpp_action</depend><depend>action_msgs</depend>
+  <depend>moveit_core</depend><depend>moveit_ros_planning</depend><depend>moveit_msgs</depend>
+  <depend>geometry_msgs</depend><depend>nav_msgs</depend><depend>std_msgs</depend><depend>trajectory_msgs</depend>
+  <exec_depend>rclpy</exec_depend><exec_depend>rcl_interfaces</exec_depend><exec_depend>preentend_planner</exec_depend>
+  <exec_depend>rosidl_runtime_py</exec_depend>
+  <exec_depend>visualization_msgs</exec_depend><exec_depend>ament_index_python</exec_depend>
+  <exec_depend>python3-numpy</exec_depend><exec_depend>python3-scipy</exec_depend><exec_depend>python3-yaml</exec_depend>
+  <exec_depend>launch_ros</exec_depend><exec_depend>moveit_configs_utils</exec_depend>
+  <exec_depend>preentend_moveit_config</exec_depend>
+  <test_depend>ament_cmake_pytest</test_depend>
+  <test_depend>control_msgs</test_depend><test_depend>moveit_ros_move_group</test_depend>
+  <test_depend>moveit_ros_control_interface</test_depend>
+  <test_depend>controller_manager_msgs</test_depend>
+  <exec_depend>sensor_msgs</exec_depend><test_depend>octomap_msgs</test_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>
