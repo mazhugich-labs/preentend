@@ -38,6 +38,42 @@ targets:
   - name: viewpoint2
     positions:
       [
+        2.2,
+        0.0,
+        -0.7854,
+        2.3562,
+        -2.3562,
+        -1.5708,
+        0.0,
+        2.2,
+        0.0,
+        -0.7854,
+        2.3562,
+        -2.3562,
+        -1.5708,
+        0.0,
+      ]
+  - name: viewpoint3
+    positions:
+      [
+        -2.2,
+        3.1416,
+        -0.7854,
+        2.3562,
+        2.3562,
+        -1.5708,
+        0.0,
+        -2.2,
+        3.1416,
+        -0.7854,
+        2.3562,
+        2.3562,
+        -1.5708,
+        0.0,
+      ]
+  - name: viewpoint4
+    positions:
+      [
         -2.2,
         3.1416,
         0.0,
@@ -65,7 +101,7 @@ self_filters:
 point_cloud_topics:
   - /camera/robot_1/depth/points_filtered
   - /camera/robot_2/depth/points_filtered
-snapshots_per_topic: 5
+snapshots_per_topic: 4
 # Retries AFTER the initial MoveGroup plan-and-execute attempt.
 replannings: 3
 planning_time: 5.0
