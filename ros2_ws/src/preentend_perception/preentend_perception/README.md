@@ -167,6 +167,16 @@ checked for a single closed, non-self-intersecting, genus-zero mesh by default.
 See [morphological_shrink_wrap.md](docs/morphological_shrink_wrap.md) for the
 paper mapping, parameters, substitutions and limitations.
 
+`preentend_perception/SphericalGridWrapping` implements the contracting-sphere
+surface extraction in Nieto Bastida and Lin's spray-painting paper (2023).
+It finds the first cloud contact along each spherical-grid direction and stops
+adjacent vertices after a configurable delay to limit penetration into openings.
+Only the external, contracting branch is implemented. Select
+`config/reconstruct_surface_spherical_grid_wrapping.yaml`. It can return open
+surface patches; set `algorithm.require_closed: true` when a closed result is
+needed for `/mesh_to_sdf`. Sphere placement, parameters and numerical choices
+are described in [spherical_grid_wrapping.md](docs/spherical_grid_wrapping.md).
+
 To launch only reconstruction or override its config in bringup:
 
 ```bash
@@ -324,6 +334,70 @@ default; set `publish_box_edges:=false` to disable visualization for that node.
 The pipeline launch accepts `filter_config:=/path/to/self_filter.yaml`,
 `box_filter_config:=/path/to/box.yaml`,
 `description_file:=/path/to/robot.urdf.xacro`, and `use_sim_time:=false` overrides.
+
+Bringup starts `pcd_to_moveit_octomap_service` with two services:
+
+```bash
+ros2 service call /pcd_to_moveit_octomap/add \
+  preentend_perception/srv/AddPcdToMoveitOctomap \
+  "{job_id: job_1, scan_id: scan_1}"
+
+ros2 service call /pcd_to_moveit_octomap/remove \
+  preentend_perception/srv/RemovePcdFromMoveitOctomap "{}"
+```
+
+Both return `bool status` and `string message`. Add reads
+`<jobs_folder>/<job_id>/<scan_id>/fused.pcd`, marks its finite XYZ samples as
+occupied OctoMap voxels, and applies the map through MoveIt's
+`/apply_planning_scene`. The input file is preserved. No free-space ray tracing
+is performed because a fused scan does not have one sensor origin. Unobserved
+space stays unknown; this creates occupied surface voxels, not a filled solid.
+PCD ASCII/binary/binary-compressed encodings, float32/float64 XYZ, and additional
+fields are supported. Nonfinite points are skipped; a scan without finite XYZ
+or with finite points outside OctoMap's coordinate range is rejected.
+
+After a successful add, every further add is rejected until remove succeeds,
+including an add for another scan. Add/remove callbacks are serialized. Input
+errors, service unavailability before sending, and explicit rejection of an add
+allow a retry. A failed removal keeps the add lock. Remove has an empty request
+and is idempotent: it also clears the scene map when this node has no active
+scan. Both operations send planning-scene diffs and preserve ordinary collision
+objects, attached objects, robot state and other scene settings.
+
+If a sent update times out, the result is unknown. Its retained future blocks
+both mutations until MoveIt replies, preventing a delayed add from racing a
+removal or a delayed removal from deleting a newly added map. Retry remove
+after the reply arrives. A late successful removal unlocks add; a late successful
+add keeps it locked. If MoveIt never replies, this instance remains blocked;
+restart the service and clear the scene before adding again. The lock is held
+in the running node, not persisted across process restarts.
+
+Configure `config/pcd_to_moveit_octomap.yaml`:
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `jobs_folder` | `/home/ros2_ws/jobs` in bundled config | Shared capture/fusion storage |
+| `resolution` | `0.05` | Finest occupied voxel side length in metres |
+| `cloud_frame` | `base_link` | Assumed frame only when the PCD has no `# frame_id:` comment |
+| `apply_planning_scene_service` | `/apply_planning_scene` | MoveIt update endpoint |
+| `service_timeout` | `5.0` | Wall-clock service/update timeout in seconds, up to 3600 |
+
+The PCD frame comment takes priority over `cloud_frame`. Coordinates are sent
+in that frame with an identity OctoMap pose; MoveIt must know its transform to
+the planning frame. These parameters are read-only after startup; edit the
+config and restart the node. Timeouts use wall time even with paused sim time.
+OctoMap has one world map in a planning scene: add replaces any existing map,
+and remove clears that map. Other nodes or live occupancy-map updaters can
+replace it independently; use this service as its writer while loading scans.
+
+To launch separately or override the config in bringup:
+
+```bash
+ros2 launch preentend_perception pcd_to_moveit_octomap_service.launch.py \
+  pcd_octomap_config:=/path/to/pcd_to_moveit_octomap.yaml
+ros2 launch preentend_bringup preentend.launch.py \
+  pcd_octomap_config:=/path/to/pcd_to_moveit_octomap.yaml
+```
 
 Named planning-scene collision configurations are stored in
 `config/collision_configs.yaml`. Bringup starts `update_planning_scene_service`,

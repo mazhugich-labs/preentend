@@ -47,6 +47,16 @@ band widths in voxels with `sdf_config:=/path/to/mesh_to_sdf.yaml`.
 Voxel size and band widths can also be updated through ROS parameters for the
 next request. See the perception README for distance conventions and metadata.
 
+Bringup starts `pcd_to_moveit_octomap_service` to load a scan's `fused.pcd` as
+MoveIt's world OctoMap. Call `/pcd_to_moveit_octomap/add` with
+`preentend_perception/srv/AddPcdToMoveitOctomap` and `job_id`/`scan_id`.
+Another add is rejected until `/pcd_to_moveit_octomap/remove` succeeds;
+its type is `preentend_perception/srv/RemovePcdFromMoveitOctomap` and its request
+is empty. Configure storage, voxel resolution, frame fallback and the MoveIt
+endpoint with `pcd_octomap_config:=/path/to/pcd_to_moveit_octomap.yaml`.
+Ordinary collision objects remain in the scene. See the perception README for
+timeout handling and the shared world-OctoMap behavior.
+
 RViz's `arguments=["-d", ...]` line in `launch/preentend.launch.py` is commented
 out. Uncomment it to use the included `config/preentend.rviz` configuration.
 

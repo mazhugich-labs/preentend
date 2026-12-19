@@ -19,6 +19,8 @@
   <depend>tf2_ros</depend>
   <depend>tf2_eigen</depend>
   <depend>moveit_msgs</depend>
+  <depend>octomap</depend>
+  <depend>octomap_msgs</depend>
   <depend>shape_msgs</depend>
   <depend>yaml_cpp_vendor</depend>
   <depend>pluginlib</depend>

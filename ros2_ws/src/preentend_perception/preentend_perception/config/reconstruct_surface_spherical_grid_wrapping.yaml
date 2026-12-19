@@ -1,0 +1,24 @@
+reconstruct_surface_service:
+  ros__parameters:
+    jobs_folder: /home/ros2_ws/jobs
+    algorithm_plugin: preentend_perception/SphericalGridWrapping
+    algorithm:
+      angular_resolution_deg: 5.0
+      # Optional explicit centre in the cloud frame. Otherwise use the centroid
+      # plus center_offset along the selected PCA axis. Do not set both.
+      # sphere_center: [0.0, 0.0, 1.0]
+      center_offset: 0.0
+      # 0 = smallest-variance axis, 1 = middle, 2 = largest.
+      pca_axis: 1
+      # Lengths in metres; 0 chooses automatic values.
+      sphere_radius: 0.0
+      search_radius: 0.0
+      contraction_step: 0.0
+      neighbor_stop_steps: 2
+      # The paper extracts observed patches; missing data need not be capped.
+      # Enable if a closed mesh is required for subsequent mesh_to_sdf calls.
+      require_closed: false
+      keep_largest_component: false
+      max_iterations: 10000
+      max_queries: 20000000
+      max_vertices: 250000

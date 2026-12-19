@@ -334,7 +334,7 @@ Visualization Manager:
         Scene Color: 50; 230; 50
         Scene Display Time: 0.009999999776482582
         Show Scene Geometry: true
-        Voxel Coloring: Z-Axis
+        Voxel Coloring: Cell Probability
         Voxel Rendering: Occupied Voxels
       Scene Robot:
         Attached Body Color: 150; 50; 150
@@ -661,7 +661,7 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 11.910149574279785
+      Distance: 11.238800048828125
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1
@@ -676,10 +676,10 @@ Visualization Manager:
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Pitch: 0.530398428440094
+      Pitch: 0.41539859771728516
       Target Frame: <Fixed Frame>
       Value: Orbit (rviz)
-      Yaw: 0.695387601852417
+      Yaw: 0.6503874659538269
     Saved: ~
 Window Geometry:
   Displays:

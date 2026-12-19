@@ -20,4 +20,11 @@
     <description>Voxel morphological shrink wrap with point projection (Suriyababu, Vuik and Möller, 2023).</description>
   </class>
 </library>
+<library path="preentend_spherical_grid_wrapping">
+  <class name="preentend_perception/SphericalGridWrapping"
+         type="preentend_perception::SphericalGridWrapping"
+         base_class_type="preentend_perception::SurfaceReconstruction">
+    <description>External-only contracting spherical grid with adjacent-contact stops (Nieto Bastida and Lin, 2023).</description>
+  </class>
+</library>
 </class_libraries>

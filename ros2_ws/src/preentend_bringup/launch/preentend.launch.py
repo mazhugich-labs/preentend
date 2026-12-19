@@ -172,6 +172,12 @@ def generate_launch_description():
         ),
         launch_arguments={"sdf_config": LaunchConfiguration("sdf_config")}.items(),
     )
+    pcd_to_moveit_octomap = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            os.path.join(perception_share, "launch", "pcd_to_moveit_octomap_service.launch.py")
+        ),
+        launch_arguments={"pcd_octomap_config": LaunchConfiguration("pcd_octomap_config")}.items(),
+    )
     rviz = Node(
         package="rviz2",
         executable="rviz2",
@@ -219,6 +225,11 @@ def generate_launch_description():
             default_value=os.path.join(perception_share, "config", "mesh_to_sdf.yaml"),
             description="Mesh-to-SDF storage folder, voxel size, and narrow-band widths",
         ),
+        DeclareLaunchArgument(
+            "pcd_octomap_config",
+            default_value=os.path.join(perception_share, "config", "pcd_to_moveit_octomap.yaml"),
+            description="PCD-to-MoveIt OctoMap jobs folder, frame, resolution and service settings",
+        ),
         AppendEnvironmentVariable(
             "GZ_SIM_RESOURCE_PATH", os.path.dirname(description_share)
         ),
@@ -234,7 +245,8 @@ def generate_launch_description():
             target_action=inactive_controllers,
             on_exit=_start_after_success(
                 move_group, rviz, point_cloud_filters, update_planning_scene,
-                capture_point_clouds, fuse_point_clouds, reconstruct_surface, mesh_to_sdf),
+                capture_point_clouds, fuse_point_clouds, reconstruct_surface, mesh_to_sdf,
+                pcd_to_moveit_octomap),
         )),
         gazebo,
         robot_state_publisher,

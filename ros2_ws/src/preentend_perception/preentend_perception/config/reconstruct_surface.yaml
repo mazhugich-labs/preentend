@@ -39,7 +39,7 @@ reconstruct_surface_service:
     algorithm_plugin: preentend_perception/MorphologicalShrinkWrap
     algorithm:
       # Metres. 0 chooses longest cloud extent / grid_resolution.
-      voxel_size: 0.0
+      voxel_size: 0.05
       grid_resolution: 96
       # Number of cubic (26-neighbour) dilation/erosion layers.
       topological_sphere_level: 15
