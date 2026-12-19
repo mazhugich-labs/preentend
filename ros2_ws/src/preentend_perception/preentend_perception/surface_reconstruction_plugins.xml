@@ -1,0 +1,23 @@
+<class_libraries>
+<library path="preentend_cgal_alpha_wrapping">
+  <class name="preentend_perception/CgalAlphaWrapping"
+         type="preentend_perception::CgalAlphaWrapping"
+         base_class_type="preentend_perception::SurfaceReconstruction">
+    <description>CGAL Alpha Wrapping of a point set into a closed triangle mesh.</description>
+  </class>
+</library>
+<library path="preentend_cooperative_evolutions">
+  <class name="preentend_perception/CooperativeEvolutions"
+         type="preentend_perception::CooperativeEvolutions"
+         base_class_type="preentend_perception::SurfaceReconstruction">
+    <description>Cooperative inner/outer mesh evolution and central surface fitting (Lu and Liu, 2020).</description>
+  </class>
+</library>
+<library path="preentend_morphological_shrink_wrap">
+  <class name="preentend_perception/MorphologicalShrinkWrap"
+         type="preentend_perception::MorphologicalShrinkWrap"
+         base_class_type="preentend_perception::SurfaceReconstruction">
+    <description>Voxel morphological shrink wrap with point projection (Suriyababu, Vuik and Möller, 2023).</description>
+  </class>
+</library>
+</class_libraries>

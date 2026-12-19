@@ -1,0 +1,7 @@
+string job_id
+string scan_id
+---
+bool status
+string message
+# Relative path without .pcd: job_id/scan_id/fused. Empty on failure.
+string cloud_id

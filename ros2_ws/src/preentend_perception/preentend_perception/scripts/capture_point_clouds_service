@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""Capture two fresh, timestamp-transformed clouds and commit a complete scan."""
+
+import math
+import os
+from pathlib import Path
+import re
+import tempfile
+import threading
+import time
+
+import numpy as np
+import rclpy
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from rclpy.time import Time
+from sensor_msgs.msg import PointCloud2, PointField
+from tf2_ros import Buffer, TransformException, TransformListener
+
+from preentend_perception.srv import CapturePointClouds
+
+
+# PCD supports the eight numeric PointField types, including counted fields.
+FIELD_TYPES = {
+    PointField.INT8: ('i1', 'I'), PointField.UINT8: ('u1', 'U'),
+    PointField.INT16: ('i2', 'I'), PointField.UINT16: ('u2', 'U'),
+    PointField.INT32: ('i4', 'I'), PointField.UINT32: ('u4', 'U'),
+    PointField.FLOAT32: ('f4', 'F'), PointField.FLOAT64: ('f8', 'F'),
+}
+
+
+def transform_and_write(cloud, transform, target_frame, path):
+    """Write packed little-endian binary PCD, retaining organization and fields."""
+    if not cloud.fields or cloud.point_step <= 0:
+        raise ValueError('Cloud has no fields or invalid point_step')
+    names, formats, offsets, sizes, types, counts = [], [], [], [], [], []
+    byteorder = '>' if cloud.is_bigendian else '<'
+    for field in cloud.fields:
+        if (not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', field.name)
+                or field.name in names or field.datatype not in FIELD_TYPES or field.count < 1):
+            raise ValueError(f'Unsupported or duplicate point field: {field.name!r}')
+        code, pcd_type = FIELD_TYPES[field.datatype]
+        scalar = np.dtype(byteorder + code)
+        if field.offset + scalar.itemsize * field.count > cloud.point_step:
+            raise ValueError(f'Point field {field.name!r} exceeds point_step')
+        names.append(field.name)
+        formats.append(scalar if field.count == 1 else (scalar, (field.count,)))
+        offsets.append(field.offset)
+        sizes.append(str(scalar.itemsize))
+        types.append(pcd_type)
+        counts.append(str(field.count))
+    for name in ('x', 'y', 'z'):
+        field = next((field for field in cloud.fields if field.name == name), None)
+        if field is None or field.count != 1 or field.datatype not in (
+                PointField.FLOAT32, PointField.FLOAT64):
+            raise ValueError('Cloud requires scalar float32 or float64 XYZ fields')
+    if (cloud.row_step < cloud.width * cloud.point_step
+            or len(cloud.data) < cloud.height * cloud.row_step):
+        raise ValueError('Cloud has an invalid data/row layout')
+    source_dtype = np.dtype({
+        'names': names, 'formats': formats, 'offsets': offsets, 'itemsize': cloud.point_step})
+    source = np.ndarray((cloud.height, cloud.width), dtype=source_dtype, buffer=cloud.data,
+                        strides=(cloud.row_step, cloud.point_step))
+    # Remove byte and row padding and convert endianness for interoperable PCD.
+    packed_dtype = np.dtype([(name, source_dtype.fields[name][0].newbyteorder('<'))
+                             for name in names])
+    points = np.empty(source.shape, dtype=packed_dtype)
+    for name in names:
+        points[name] = source[name]
+
+    if transform is not None:
+        rotation = transform.transform.rotation
+        quaternion = np.array([rotation.x, rotation.y, rotation.z, rotation.w], dtype=float)
+        norm = np.linalg.norm(quaternion)
+        if not np.isfinite(norm) or norm < 1e-12:
+            raise ValueError('TF contains an invalid quaternion')
+        x, y, z, w = quaternion / norm
+        matrix = np.array([
+            [1 - 2*(y*y + z*z), 2*(x*y - z*w), 2*(x*z + y*w)],
+            [2*(x*y + z*w), 1 - 2*(x*x + z*z), 2*(y*z - x*w)],
+            [2*(x*z - y*w), 2*(y*z + x*w), 1 - 2*(x*x + y*y)],
+        ])
+        translation = transform.transform.translation
+        shift = np.array([translation.x, translation.y, translation.z])
+        if not np.all(np.isfinite(shift)):
+            raise ValueError('TF contains an invalid translation')
+        xyz = np.stack([source[name] for name in ('x', 'y', 'z')], axis=-1)
+        xyz = xyz @ matrix.T + shift
+        for axis, name in enumerate(('x', 'y', 'z')):
+            points[name] = xyz[..., axis]
+        normals = ('normal_x', 'normal_y', 'normal_z')
+        if any(name in names for name in normals):
+            if not all(name in names and source_dtype[name].kind == 'f' for name in normals):
+                raise ValueError('Cloud normals require all three scalar floating-point fields')
+            rotated = np.stack([source[name] for name in normals], axis=-1) @ matrix.T
+            for axis, name in enumerate(normals):
+                points[name] = rotated[..., axis]
+
+    header = (
+        '# .PCD v0.7 - Point Cloud Data file format\n'
+        f'# frame_id: {target_frame}\n'
+        f'# stamp: {cloud.header.stamp.sec} {cloud.header.stamp.nanosec}\n'
+        'VERSION 0.7\n'
+        f'FIELDS {" ".join(names)}\n'
+        f'SIZE {" ".join(sizes)}\n'
+        f'TYPE {" ".join(types)}\n'
+        f'COUNT {" ".join(counts)}\n'
+        f'WIDTH {cloud.width}\nHEIGHT {cloud.height}\n'
+        'VIEWPOINT 0 0 0 1 0 0 0\n'
+        f'POINTS {cloud.width * cloud.height}\nDATA binary\n'
+    )
+    with path.open('wb') as output:
+        output.write(header.encode('ascii'))
+        output.write(points.tobytes())
+
+
+class CapturePointCloudsService(Node):
+    def __init__(self):
+        super().__init__('capture_point_clouds_service')
+        folder = self.declare_parameter('jobs_folder', '~/preentend_jobs').value
+        self.target_frame = self.declare_parameter('target_frame', 'base_link').value
+        topics = self.declare_parameter('cloud_topics', [
+            '/camera/robot_1/depth/points/self_filtered',
+            '/camera/robot_2/depth/points/self_filtered',
+        ]).value
+        self.capture_timeout = self.declare_parameter('capture_timeout', 10.0).value
+        self.transform_timeout = self.declare_parameter('transform_timeout', 2.0).value
+        if not folder or not self.target_frame or any(char.isspace() for char in self.target_frame):
+            raise ValueError('jobs_folder and target_frame must be nonempty; frame has no whitespace')
+        if len(topics) != 2 or not all(topics) or topics[0] == topics[1]:
+            raise ValueError('cloud_topics must contain two distinct topics, robot_1 then robot_2')
+        for name in ('capture_timeout', 'transform_timeout'):
+            value = getattr(self, name)
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(f'{name} must be positive and finite')
+        self.jobs_folder = Path(folder).expanduser().resolve()
+        self.condition = threading.Condition()
+        self.request_stamp = None
+        self.clouds = [None, None]
+        self.cloud_group = MutuallyExclusiveCallbackGroup()
+        self.subscriptions_ = [self.create_subscription(
+            PointCloud2, topic, lambda cloud, index=i: self.receive(index, cloud),
+            qos_profile_sensor_data, callback_group=self.cloud_group,
+        ) for i, topic in enumerate(topics)]
+        self.tf_buffer = Buffer(node=self)
+        self.tf_listener = TransformListener(self.tf_buffer, self)
+        # Default group serializes captures, while clouds and TF keep running.
+        self.server = self.create_service(
+            CapturePointClouds, 'capture_point_clouds', self.capture)
+        self.get_logger().info(
+            f'Capturing {list(topics)} into {self.jobs_folder}, frame {self.target_frame}')
+
+    def receive(self, index, cloud):
+        stamp = Time.from_msg(cloud.header.stamp).nanoseconds
+        with self.condition:
+            # The timestamp check rejects stale samples still in middleware queues.
+            if self.request_stamp is not None and stamp > self.request_stamp:
+                previous = self.clouds[index]
+                if previous is None or stamp >= Time.from_msg(previous.header.stamp).nanoseconds:
+                    self.clouds[index] = cloud
+                    self.condition.notify_all()
+
+    def lookup_transform(self, cloud):
+        if not cloud.header.frame_id:
+            raise ValueError('Cloud has no source frame')
+        if cloud.header.frame_id == self.target_frame:
+            return None
+        deadline = time.monotonic() + self.transform_timeout
+        while True:
+            try:
+                return self.tf_buffer.lookup_transform(
+                    self.target_frame, cloud.header.frame_id, Time.from_msg(cloud.header.stamp))
+            except TransformException as error:
+                if not rclpy.ok() or time.monotonic() >= deadline:
+                    raise RuntimeError(
+                        f'TF from {cloud.header.frame_id} to {self.target_frame} '
+                        f'at cloud timestamp unavailable: {error}') from error
+                # Wall time also bounds TF waits when the simulation is paused.
+                time.sleep(0.02)
+
+    def capture(self, request, response):
+        response.status = False
+        response.cloud_ids = []
+        # Record the receipt time before validation and directory work.
+        started = self.get_clock().now().nanoseconds
+        try:
+            for name in ('job_id', 'scan_id', 'capture_id'):
+                if not re.fullmatch(r'[A-Za-z0-9_-][A-Za-z0-9_.-]*', getattr(request, name)):
+                    raise ValueError(f'{name} must be a nonempty path component '
+                                     '(letters, digits, underscore, hyphen, dot; no path separators)')
+            relative = Path(request.job_id) / request.scan_id
+            directory = self.jobs_folder / relative
+            cloud_ids = [f'{relative.as_posix()}/{request.capture_id}_robot_{i}' for i in (1, 2)]
+            destinations = [self.jobs_folder / f'{identifier}.pcd' for identifier in cloud_ids]
+            if not directory.resolve().is_relative_to(self.jobs_folder):
+                raise ValueError('Capture path escapes jobs_folder through a symlink')
+            for destination in destinations:
+                if destination.exists() or destination.is_symlink():
+                    raise FileExistsError(f'Capture already exists: {destination.name}')
+
+            deadline = time.monotonic() + self.capture_timeout
+            with self.condition:
+                self.clouds = [None, None]
+                self.request_stamp = started
+                while not all(cloud is not None for cloud in self.clouds):
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not rclpy.ok():
+                        missing = ', '.join(f'robot_{i + 1}' for i, cloud in enumerate(self.clouds)
+                                            if cloud is None)
+                        raise TimeoutError(f'Timed out waiting for fresh clouds: {missing}')
+                    self.condition.wait(timeout=min(remaining, 0.1))
+                clouds = list(self.clouds)
+                self.request_stamp = None
+                self.clouds = [None, None]
+
+            # Resolve both transforms before creating any files.
+            transforms = [self.lookup_transform(cloud) for cloud in clouds]
+            directory.mkdir(parents=True, exist_ok=True)
+            # Stage both files before publishing them in the shared scan folder.
+            # Hard links fail if a filename exists, preventing any overwrite.
+            with tempfile.TemporaryDirectory(prefix='.capture-', dir=directory) as stage:
+                for i, (cloud, transform, destination) in enumerate(
+                        zip(clouds, transforms, destinations), start=1):
+                    try:
+                        transform_and_write(cloud, transform, self.target_frame,
+                                            Path(stage) / destination.name)
+                    except Exception as error:
+                        raise RuntimeError(f'robot_{i}: {error}') from error
+                published = []
+                try:
+                    for destination in destinations:
+                        os.link(Path(stage) / destination.name, destination)
+                        published.append(destination)
+                except Exception:
+                    # Remove only this request's files if the pair cannot finish.
+                    for destination in published:
+                        destination.unlink()
+                    raise
+            response.status = True
+            response.message = f'Saved both point clouds in frame {self.target_frame}'
+            response.cloud_ids = cloud_ids
+        except Exception as error:
+            response.message = str(error)
+            self.get_logger().warning(f'Capture failed: {error}')
+        finally:
+            with self.condition:
+                self.request_stamp = None
+                self.clouds = [None, None]
+        return response
+
+
+def main():
+    rclpy.init()
+    node = None
+    executor = MultiThreadedExecutor(num_threads=3)
+    try:
+        node = CapturePointCloudsService()
+        executor.add_node(node)
+        executor.spin()
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        rclpy.try_shutdown()
+        executor.shutdown()
+        if node is not None:
+            node.destroy_node()
+
+
+if __name__ == '__main__':
+    main()

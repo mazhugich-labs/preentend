@@ -1,0 +1,8 @@
+mesh_to_sdf_service:
+  ros__parameters:
+    jobs_folder: /home/ros2_ws/jobs
+    # Distance values and voxel size use metres in the mesh frame.
+    voxel_size: 0.05
+    # Narrow-band widths use voxels, and must be at least 1.0.
+    exterior_band_width: 6.0
+    interior_band_width: 6.0

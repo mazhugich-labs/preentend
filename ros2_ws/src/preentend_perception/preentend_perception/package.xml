@@ -1,0 +1,56 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>preentend_perception</name>
+  <version>0.0.0</version>
+  <description>Point cloud perception and robot self-filtering for Preentend.</description>
+  <maintainer email="mazhugich.labs@gmail.com">mazhugich</maintainer>
+  <license>BSD-3-Clause</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>rosidl_default_generators</buildtool_depend>
+
+  <depend>ament_index_cpp</depend>
+  <depend>rclcpp</depend>
+  <depend>rcl_interfaces</depend>
+  <depend>geometry_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>visualization_msgs</depend>
+  <depend>tf2</depend>
+  <depend>tf2_ros</depend>
+  <depend>tf2_eigen</depend>
+  <depend>moveit_msgs</depend>
+  <depend>shape_msgs</depend>
+  <depend>yaml_cpp_vendor</depend>
+  <depend>pluginlib</depend>
+  <build_depend>libcgal-dev</build_depend>
+  <depend>libopenvdb-dev</depend>
+  <build_depend>eigen</build_depend>
+  <build_depend>libpcl-all-dev</build_depend>
+  <exec_depend>libpcl-common</exec_depend>
+  <exec_depend>libpcl-io</exec_depend>
+
+  <exec_depend>rosidl_default_runtime</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>preentend_description</exec_depend>
+  <exec_depend>robot_self_filter</exec_depend>
+  <exec_depend>xacro</exec_depend>
+
+  <test_depend>ament_cmake_pytest</test_depend>
+  <test_depend>rclpy</test_depend>
+  <test_depend>sensor_msgs_py</test_depend>
+  <test_depend>std_msgs</test_depend>
+  <test_depend>python3-pytest</test_depend>
+  <test_depend>moveit_ros_move_group</test_depend>
+  <test_depend>moveit_planners_ompl</test_depend>
+
+  <member_of_group>rosidl_interface_packages</member_of_group>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

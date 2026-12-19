@@ -1,0 +1,7 @@
+# Named configurations from collision_configs.yaml. At least one name is required.
+# Duplicate names are treated as a single name.
+string[] config_names
+---
+# True only when MoveIt acknowledges the scene update.
+bool success
+string message

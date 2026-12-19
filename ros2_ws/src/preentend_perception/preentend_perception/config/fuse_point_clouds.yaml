@@ -1,0 +1,5 @@
+fuse_point_clouds_service:
+  ros__parameters:
+    jobs_folder: /home/ros2_ws/jobs
+    # Cubic voxel edge length, metres.
+    leaf_size: 0.025

@@ -1,0 +1,18 @@
+# Named sets of finite rectangular planes. Nothing is applied automatically at startup.
+# Each plane is a separate scene object; a config name applies/undoes the whole group.
+# Length/width follow local X/Y; origin is the centre and rpy sets orientation.
+# Optional thickness defaults to 0.01 m, centred on the plane's local Z = 0.
+collision_configs:
+  scan_config:
+    frame: base_link
+    shapes:
+      - type: plane
+        length: 5.0
+        width: 2.5
+        origin: [0.0, 1.25, 1.25]
+        rpy: [1.570796, 0.0, 0.0]
+      - type: plane
+        length: 5.0
+        width: 2.5
+        origin: [0.0, -1.25, 1.25]
+        rpy: [1.570796, 0.0, 0.0]

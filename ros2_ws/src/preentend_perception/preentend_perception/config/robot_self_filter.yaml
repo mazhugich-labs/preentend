@@ -1,0 +1,45 @@
+# Shared by robot_1_self_filter and robot_2_self_filter.
+/**:
+  ros__parameters:
+    # Gazebo depth point clouds carry XYZ and packed RGB fields.
+    lidar_sensor_type: 1
+    max_queue_size: 1
+    keep_organized: false
+    zero_for_removed_points: false
+    invert: false
+    min_sensor_dist: 0.25
+    publish_collision_shapes: true
+
+    # default_sphere_scale: 1.05
+    # default_sphere_padding: 0.05
+    # default_box_scale: [1.05, 1.05, 1.05]
+    # default_box_padding: [0.05, 0.05, 0.05]
+    # default_cylinder_scale: [1.05, 1.05]
+    # default_cylinder_padding: [0.05, 0.05]
+
+    # Remove either robot from either camera; retain wash-bay geometry.
+    self_see_links:
+      names:
+        - bottom_link
+        - robot_1_link_2
+        - robot_1_link_3
+        - robot_1_link_4
+        - robot_1_link_5
+        - robot_1_link_6
+        - robot_1_eef_link
+        - robot_1_camera_link
+        - robot_2_link_2
+        - robot_2_link_3
+        - robot_2_link_4
+        - robot_2_link_5
+        - robot_2_link_6
+        - robot_2_eef_link
+        - robot_2_camera_link
+
+      bottom_link:
+        box_offset: [0.0, 0.0, 0.05]
+
+      # Expand {robot} per filter node: only its own padded camera body must
+      # not occlude outgoing rays. The other camera retains shadow filtering.
+      "{robot}_camera_link":
+        shadow: false

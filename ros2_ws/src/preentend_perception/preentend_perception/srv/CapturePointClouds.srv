@@ -1,0 +1,9 @@
+# Each identifier is a single path component.
+string job_id
+string scan_id
+string capture_id
+---
+bool status
+string message
+# Relative IDs without .pcd, ordered robot_1 then robot_2. Empty on failure.
+string[] cloud_ids

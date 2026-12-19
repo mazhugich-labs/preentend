@@ -1,0 +1,9 @@
+capture_point_clouds_service:
+  ros__parameters:
+    jobs_folder: /home/ros2_ws/jobs
+    target_frame: base_link
+    cloud_topics:
+      - /camera/robot_1/depth/points/self_filtered
+      - /camera/robot_2/depth/points/self_filtered
+    capture_timeout: 10.0
+    transform_timeout: 2.0

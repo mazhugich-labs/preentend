@@ -44,7 +44,7 @@
         <joint name="${prefix}ea_track_link_joint" type="prismatic">
             <origin xyz="0 0 0.45" rpy="0 0 0" />
             <axis xyz="1 0 0" />
-            <limit lower="-4.75" upper="4.75" effort="1000" velocity="1" />
+            <limit lower="-2.25" upper="2.25" effort="1000" velocity="1" />
             <parent link="${prefix}ea_track_link" />
             <child link="${prefix}ea_carrier_link" />
         </joint>

@@ -1,0 +1,59 @@
+reconstruct_surface_service:
+  ros__parameters:
+    jobs_folder: /home/ros2_ws/jobs
+    # algorithm_plugin: preentend_perception/CgalAlphaWrapping
+    # # Parameters of the selected plugin; lengths are in metres.
+    # algorithm:
+    #   alpha: 0.1
+    #   offset: 0.01
+    # algorithm_plugin: preentend_perception/CooperativeEvolutions
+    # algorithm:
+    #   normal_neighbors: 24
+    #   field_neighbors: 3
+    #   target_neighbors: 12
+    #   normal_distance_weight: 0.7
+    #   repulsion_factor: 2.0
+    #   distance_factor: 1.0
+    #   # Lengths in metres; 0 selects a value from cloud bounds/density.
+    #   epsilon_initial: 0.0
+    #   epsilon_min: 0.0
+    #   epsilon_decay: 0.5
+    #   min_edge_length: 0.0
+    #   edge_length_factor: 2.0
+    #   # Empty selects the bounding-box centre. For concave objects, set a
+    #   # known interior point in the fused cloud frame, e.g. [0.3, 0.0, 0.6].
+    #   seed_center: [0.0, 0.0, 0.6]
+    #   seed_radius: 0.0
+    #   outer_radius_scale: 1.25
+    #   force_weight: 0.2
+    #   preserve_weight: 0.8
+    #   inner_smoothness_weight: 0.1
+    #   outer_smoothness_weight: 0.2
+    #   target_weight: 1.0
+    #   final_smoothness_weight: 0.05
+    #   convergence_tolerance: 0.02
+    #   max_outer_iterations: 16
+    #   max_inner_iterations: 200
+    #   remeshing_iterations: 1
+    #   max_vertices: 100000
+    algorithm_plugin: preentend_perception/MorphologicalShrinkWrap
+    algorithm:
+      # Metres. 0 chooses longest cloud extent / grid_resolution.
+      voxel_size: 0.0
+      grid_resolution: 96
+      # Number of cubic (26-neighbour) dilation/erosion layers.
+      topological_sphere_level: 15
+      winding_threshold: 0.5
+      # 0 evaluates exact triangle solid angles without far-field approximation.
+      winding_opening_angle: 0.25
+      require_genus_zero: true
+      projection_iterations: 5
+      projection_relaxation: 0.5
+      smoothing_relaxation: 0.2
+      # Maximum displacement per projection iteration, in voxels.
+      projection_step_limit: 1.0
+      remeshing_iterations: 0
+      # Metres. 0 chooses 2 * voxel_size when remeshing is enabled.
+      target_edge_length: 0.0
+      max_grid_voxels: 16777216
+      max_vertices: 250000

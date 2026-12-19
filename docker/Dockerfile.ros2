@@ -38,17 +38,14 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         ros-jazzy-behaviortree-cpp \
     && rm -rf /var/lib/apt/lists/*
 
-# Scan surface processing uses the CPU Open3D wheel on Jazzy's Python 3.12.
-# Keep pip dependencies outside Debian's dist-packages. ROS entry points use
-# /usr/bin/python3, so expose the overlay through PYTHONPATH rather than a venv.
-COPY ros2_ws/src/preentend_perception/requirements-processing.txt /tmp/requirements-processing.txt
-RUN python3 -m pip install --target=/opt/preentend-processing --ignore-installed --no-cache-dir \
-        -r /tmp/requirements-processing.txt
-ENV PYTHONPATH=/opt/preentend-processing
-
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     apt-get update && apt-get install -y \
         libcgal-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    apt-get update && apt-get install -y \
+        libopenvdb-dev \
     && rm -rf /var/lib/apt/lists/*
 
 FROM dependencies AS setup

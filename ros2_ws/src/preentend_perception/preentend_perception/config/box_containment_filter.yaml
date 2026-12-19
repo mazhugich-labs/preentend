@@ -1,0 +1,9 @@
+/**:
+  ros__parameters:
+    max_queue_size: 1
+    transform_timeout: 0.1  # Seconds to wait for TF at the cloud timestamp.
+    box:
+      frame: base_link
+      size: [5.0, 2.5, 2.5]  # Full lengths along the box's X, Y, Z axes, metres.
+      origin: [0.0, 0.0, 1.25]  # Box centre in the configured frame, metres.
+      rpy: [0.0, 0.0, 0.0]  # Box orientation in that frame, radians.

@@ -1,0 +1,24 @@
+reconstruct_surface_service:
+  ros__parameters:
+    jobs_folder: /home/ros2_ws/jobs
+    algorithm_plugin: preentend_perception/MorphologicalShrinkWrap
+    algorithm:
+      # Metres. 0 chooses longest cloud extent / grid_resolution.
+      voxel_size: 0.0
+      grid_resolution: 96
+      # Number of cubic (26-neighbour) dilation/erosion layers.
+      topological_sphere_level: 15
+      winding_threshold: 0.5
+      # 0 evaluates exact triangle solid angles without far-field approximation.
+      winding_opening_angle: 0.25
+      require_genus_zero: true
+      projection_iterations: 5
+      projection_relaxation: 0.5
+      smoothing_relaxation: 0.2
+      # Maximum displacement per projection iteration, in voxels.
+      projection_step_limit: 1.0
+      remeshing_iterations: 0
+      # Metres. 0 chooses 2 * voxel_size when remeshing is enabled.
+      target_edge_length: 0.0
+      max_grid_voxels: 16777216
+      max_vertices: 250000
