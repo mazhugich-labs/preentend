@@ -1,0 +1,42 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>preentend_orchestrator</name>
+  <version>0.0.0</version>
+  <description>Behavior trees and a desktop control panel for Preentend scanning.</description>
+  <maintainer email="mazhugich.labs@gmail.com">mazhugich</maintainer>
+  <license>BSD-3-Clause</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>rosidl_default_generators</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_action</depend>
+  <depend>rcl_interfaces</depend>
+  <depend>action_msgs</depend>
+  <depend>std_srvs</depend>
+  <depend>behaviortree_ros2</depend>
+  <depend>behaviortree_cpp</depend>
+  <depend>preentend_perception</depend>
+  <depend>moveit_msgs</depend>
+  <depend>ament_index_cpp</depend>
+  <depend>tinyxml2_vendor</depend>
+  <depend>tf2_ros</depend>
+  <depend>tf2</depend>
+  <depend>gz_transport_vendor</depend>
+  <depend>gz_msgs_vendor</depend>
+  <exec_depend>rosidl_default_runtime</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>python_qt_binding</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>car_descriptions</exec_depend>
+  <exec_depend>preentend_moveit_config</exec_depend>
+  <test_depend>ament_cmake_pytest</test_depend>
+  <test_depend>python3-pytest</test_depend>
+  <test_depend>control_msgs</test_depend>
+  <test_depend>sensor_msgs</test_depend>
+  <test_depend>python3-yaml</test_depend>
+  <test_depend>moveit_ros_move_group</test_depend>
+  <test_depend>moveit_simple_controller_manager</test_depend>
+  <test_depend>moveit_planners_ompl</test_depend>
+  <member_of_group>rosidl_interface_packages</member_of_group>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

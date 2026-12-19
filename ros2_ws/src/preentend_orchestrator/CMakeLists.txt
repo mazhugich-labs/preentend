@@ -1,0 +1,68 @@
+cmake_minimum_required(VERSION 3.16)
+project(preentend_orchestrator)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+find_package(ament_cmake REQUIRED)
+find_package(rosidl_default_generators REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(rclcpp_action REQUIRED)
+find_package(rcl_interfaces REQUIRED)
+find_package(action_msgs REQUIRED)
+find_package(std_srvs REQUIRED)
+find_package(behaviortree_ros2 REQUIRED)
+find_package(preentend_perception REQUIRED)
+find_package(moveit_msgs REQUIRED)
+find_package(ament_index_cpp REQUIRED)
+find_package(tinyxml2_vendor REQUIRED)
+find_package(TinyXML2 REQUIRED)
+find_package(tf2_ros REQUIRED)
+find_package(tf2 REQUIRED)
+find_package(gz_transport_vendor REQUIRED)
+find_package(gz_msgs_vendor REQUIRED)
+find_package(gz-transport13 REQUIRED)
+find_package(gz-msgs10 REQUIRED)
+
+rosidl_generate_interfaces(${PROJECT_NAME}
+  "srv/StartScan.srv" "srv/ListCars.srv" "srv/SpawnCar.srv"
+  "msg/OrchestratorStatus.msg")
+rosidl_get_typesupport_target(typesupport ${PROJECT_NAME} rosidl_typesupport_cpp)
+
+add_library(orchestrator_bt_nodes SHARED src/bt_nodes.cpp src/move_to_state.cpp)
+target_include_directories(orchestrator_bt_nodes PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
+ament_target_dependencies(orchestrator_bt_nodes rclcpp rclcpp_action behaviortree_ros2
+  preentend_perception moveit_msgs action_msgs)
+target_link_libraries(orchestrator_bt_nodes tinyxml2::tinyxml2)
+
+add_executable(orchestrator src/orchestrator.cpp)
+ament_target_dependencies(orchestrator rclcpp rcl_interfaces std_srvs ament_index_cpp)
+target_link_libraries(orchestrator orchestrator_bt_nodes "${typesupport}")
+add_executable(car_manager src/car_manager.cpp)
+ament_target_dependencies(car_manager rclcpp rcl_interfaces std_srvs ament_index_cpp tf2 tf2_ros)
+target_link_libraries(car_manager "${typesupport}" gz-transport13::core gz-msgs10::core)
+foreach(target orchestrator_bt_nodes orchestrator car_manager)
+  target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+endforeach()
+
+install(TARGETS orchestrator_bt_nodes EXPORT orchestrator_bt_nodesTargets
+  LIBRARY DESTINATION lib ARCHIVE DESTINATION lib)
+install(TARGETS orchestrator car_manager DESTINATION lib/${PROJECT_NAME})
+install(DIRECTORY include/ DESTINATION include)
+install(DIRECTORY behavior_trees config launch DESTINATION share/${PROJECT_NAME})
+install(FILES README.md DESTINATION share/${PROJECT_NAME})
+install(PROGRAMS scripts/control_panel DESTINATION lib/${PROJECT_NAME})
+ament_export_targets(orchestrator_bt_nodesTargets HAS_LIBRARY_TARGET)
+ament_export_dependencies(behaviortree_ros2 preentend_perception moveit_msgs rclcpp rclcpp_action
+  tinyxml2_vendor TinyXML2 action_msgs)
+if(BUILD_TESTING)
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_orchestrator test/test_orchestrator.py TIMEOUT 180)
+  ament_add_pytest_test(test_real_move_group test/test_real_move_group.py TIMEOUT 90)
+  ament_add_pytest_test(test_control_panel test/test_control_panel.py TIMEOUT 60
+    ENV "QT_QPA_PLATFORM=offscreen")
+  add_executable(mock_gazebo test/mock_gazebo.cpp)
+  target_link_libraries(mock_gazebo gz-transport13::core gz-msgs10::core)
+  ament_add_pytest_test(test_car_manager test/test_car_manager.py TIMEOUT 90
+    ENV "MOCK_GAZEBO=$<TARGET_FILE:mock_gazebo>")
+endif()
+ament_package()

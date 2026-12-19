@@ -1,0 +1,11 @@
+preentend_car_manager:
+  ros__parameters:
+    world_name: preentend_world
+    entity_name: gazebo_car
+    pose_frame: base_link
+    world_frame: world
+    x: 0.0
+    y: 0.0
+    z: 0.0
+    yaw: 0.0
+    gazebo_timeout_ms: 2000

@@ -39,6 +39,8 @@ def generate_launch_description():
     moveit_share = get_package_share_directory("preentend_moveit_config")
     perception_share = get_package_share_directory("preentend_perception")
     ros_gz_share = get_package_share_directory("ros_gz_sim")
+    orchestrator_share = get_package_share_directory("preentend_orchestrator")
+    car_share = get_package_share_directory("car_descriptions")
 
     # Use the simulation URDF, including the Gazebo controller-manager plugin.
     moveit_config = (
@@ -193,6 +195,17 @@ def generate_launch_description():
             sim_time,
         ],
     )
+    orchestrator = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            os.path.join(orchestrator_share, "launch", "orchestrator.launch.py")
+        ),
+        condition=IfCondition(LaunchConfiguration("orchestrator")),
+        launch_arguments={
+            "gui": LaunchConfiguration("control_panel"),
+            "orchestrator_config": LaunchConfiguration("orchestrator_config"),
+            "cars_config": LaunchConfiguration("cars_config"),
+        }.items(),
+    )
 
     return LaunchDescription([
         DeclareLaunchArgument(
@@ -205,6 +218,10 @@ def generate_launch_description():
             description="Gazebo arguments; use '-r -v 3' to enable its GUI",
         ),
         DeclareLaunchArgument("rviz", default_value="true", description="Start RViz"),
+        DeclareLaunchArgument("orchestrator", default_value="true", description="Start scan behavior tree and car manager"),
+        DeclareLaunchArgument("control_panel", default_value="true", description="Start the Qt control panel"),
+        DeclareLaunchArgument("orchestrator_config", default_value=os.path.join(orchestrator_share, "config", "orchestrator.yaml")),
+        DeclareLaunchArgument("cars_config", default_value=os.path.join(orchestrator_share, "config", "cars.yaml")),
         DeclareLaunchArgument(
             "capture_config",
             default_value=os.path.join(perception_share, "config", "capture_point_clouds.yaml"),
@@ -233,6 +250,7 @@ def generate_launch_description():
         AppendEnvironmentVariable(
             "GZ_SIM_RESOURCE_PATH", os.path.dirname(description_share)
         ),
+        AppendEnvironmentVariable("GZ_SIM_RESOURCE_PATH", os.path.join(car_share, "models")),
         RegisterEventHandler(OnProcessExit(
             target_action=spawn_robot,
             on_exit=_start_after_success(active_controllers),
@@ -246,7 +264,7 @@ def generate_launch_description():
             on_exit=_start_after_success(
                 move_group, rviz, point_cloud_filters, update_planning_scene,
                 capture_point_clouds, fuse_point_clouds, reconstruct_surface, mesh_to_sdf,
-                pcd_to_moveit_octomap),
+                pcd_to_moveit_octomap, orchestrator),
         )),
         gazebo,
         robot_state_publisher,

@@ -25,6 +25,8 @@
   <exec_depend>preentend_gazebo</exec_depend>
   <exec_depend>preentend_moveit_config</exec_depend>
   <exec_depend>preentend_perception</exec_depend>
+  <exec_depend>preentend_orchestrator</exec_depend>
+  <exec_depend>car_descriptions</exec_depend>
   <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>ros_gz_bridge</exec_depend>
   <exec_depend>ros_gz_sim</exec_depend>

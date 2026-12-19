@@ -1,0 +1,5 @@
+string job_id
+string scan_id
+---
+bool status
+string message

@@ -1,0 +1,6 @@
+---
+bool status
+string message
+string[] cars
+# Empty if no car exists. Gazebo entity name, not necessarily the model directory.
+string spawned_car

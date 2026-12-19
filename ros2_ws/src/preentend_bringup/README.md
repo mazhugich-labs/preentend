@@ -57,13 +57,26 @@ endpoint with `pcd_octomap_config:=/path/to/pcd_to_moveit_octomap.yaml`.
 Ordinary collision objects remain in the scene. See the perception README for
 timeout handling and the shared world-OctoMap behavior.
 
+Bringup also starts the behavior tree orchestrator, car manager and Qt control
+panel from `preentend_orchestrator`. The panel selects/spawns/deletes a single
+car and provides Start, Stop/Resume and Reset. Start applies `scan_config`,
+executes the four SRDF viewpoints and captures, returns home while fusing, then
+adds the OctoMap while reconstructing the surface. Stop cancels active motion;
+Resume replans the interrupted target while retaining completed captures.
+Reset clears the OctoMap and `scan_config` before allowing another scan.
+See [the orchestrator README](../preentend_orchestrator/README.md) for
+service interfaces, cancellation behavior and configuration.
+Use `control_panel:=false` to omit the desktop panel, or `orchestrator:=false`
+to omit all orchestration processes. Override `orchestrator_config` and
+`cars_config` for endpoint/motion settings and Gazebo world/car pose settings.
+
 RViz's `arguments=["-d", ...]` line in `launch/preentend.launch.py` is commented
 out. Uncomment it to use the included `config/preentend.rviz` configuration.
 
 Gazebo runs headless by default, with camera rendering enabled. To also disable RViz:
 
 ```bash
-ros2 launch preentend_bringup preentend.launch.py rviz:=false
+ros2 launch preentend_bringup preentend.launch.py rviz:=false control_panel:=false
 ```
 
 To enable the Gazebo GUI, pass `gz_args:="-r -v 3"`.

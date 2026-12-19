@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<root BTCPP_format="4" main_tree_to_execute="Scan">
+  <BehaviorTree ID="Scan">
+    <Sequence name="ScanPipeline">
+      <RunGate><CollisionConfigs name="ApplyScanConfig" service_name="{apply_configs}" config_name="scan_config" operation="apply"/></RunGate>
+      <!-- Each capture starts only after successful execution at its viewpoint. -->
+      <RunGate><MoveToState name="Viewpoint1" action_name="{move_action}" state="viewpoint1"/></RunGate>
+      <RunGate><CapturePointClouds name="Capture1" service_name="{capture}" job_id="{job_id}" scan_id="{scan_id}" capture_id="1"/></RunGate>
+      <RunGate><MoveToState name="Viewpoint2" action_name="{move_action}" state="viewpoint2"/></RunGate>
+      <RunGate><CapturePointClouds name="Capture2" service_name="{capture}" job_id="{job_id}" scan_id="{scan_id}" capture_id="2"/></RunGate>
+      <RunGate><MoveToState name="Viewpoint3" action_name="{move_action}" state="viewpoint3"/></RunGate>
+      <RunGate><CapturePointClouds name="Capture3" service_name="{capture}" job_id="{job_id}" scan_id="{scan_id}" capture_id="3"/></RunGate>
+      <RunGate><MoveToState name="Viewpoint4" action_name="{move_action}" state="viewpoint4"/></RunGate>
+      <RunGate><CapturePointClouds name="Capture4" service_name="{capture}" job_id="{job_id}" scan_id="{scan_id}" capture_id="4"/></RunGate>
+      <ParallelAll name="ReturnHomeAndFuse" max_failures="1">
+        <Sequence>
+          <RunGate><MoveToState name="Home" action_name="{move_action}" state="home"/></RunGate>
+          <RunGate><CollisionConfigs name="UndoScanConfig" service_name="{undo_configs}" config_name="scan_config" operation="undo"/></RunGate>
+        </Sequence>
+        <RunGate><FusePointClouds name="Fuse" service_name="{fuse}" job_id="{job_id}" scan_id="{scan_id}"/></RunGate>
+      </ParallelAll>
+      <ParallelAll name="OctomapAndMesh" max_failures="1">
+        <RunGate><AddOctomap name="AddOctomap" service_name="{add_octomap}" job_id="{job_id}" scan_id="{scan_id}"/></RunGate>
+        <RunGate><ReconstructSurface name="Reconstruct" service_name="{reconstruct}" job_id="{job_id}" scan_id="{scan_id}"/></RunGate>
+      </ParallelAll>
+    </Sequence>
+  </BehaviorTree>
+  <BehaviorTree ID="Reset">
+    <!-- Try outstanding cleanups even if one fails. Files and cars remain available. -->
+    <ParallelAll max_failures="1">
+      <RunGate><RemoveOctomap name="ResetOctomap" service_name="{remove_octomap}"/></RunGate>
+      <RunGate><CollisionConfigs name="ResetScanConfig" service_name="{undo_configs}" config_name="scan_config" operation="undo" skip_if_not_applied="true"/></RunGate>
+    </ParallelAll>
+  </BehaviorTree>
+</root>

@@ -1,0 +1,182 @@
+# Preentend orchestrator
+
+`preentend_orchestrator` runs an editable BehaviorTree.CPP tree using the
+workspace's **BehaviorTree.ROS2** package. A Qt desktop panel controls the tree
+and manages cars in Gazebo. Nothing moves until **Start** is pressed.
+
+Build the new package and its workspace dependencies, then source the overlay:
+
+```bash
+cd /home/ros2_ws
+colcon build --symlink-install --packages-up-to preentend_bringup
+source install/setup.bash
+ros2 launch preentend_bringup preentend.launch.py
+```
+
+Bringup starts the orchestrator, car manager and panel by default. Use
+`control_panel:=false` for operation without a desktop, or `orchestrator:=false`
+to omit all three processes. With simulation/perception already running:
+
+```bash
+ros2 launch preentend_orchestrator orchestrator.launch.py gui:=true
+```
+
+The panel needs the container's existing X11/display access, like RViz. Its Qt
+dependency is `python_qt_binding` (already provided by Jazzy desktop). The
+orchestrator uses wall time so Stop, cancellation and service deadlines still
+work when the simulator clock is paused. Motion goals use MoveIt's current
+robot state and do not supply wall-clock sensor timestamps.
+
+## Scan tree
+
+`behavior_trees/scan.xml` defines `Scan` and `Reset`. All node/service/action
+names and motion settings are in `config/orchestrator.yaml`.
+
+```mermaid
+flowchart TD
+  Start --> Apply[Apply scan_config]
+  Apply --> Scan[viewpoint1 → capture 1 → viewpoint2 → capture 2<br/>→ viewpoint3 → capture 3 → viewpoint4 → capture 4]
+  Scan --> Home[Move home → undo scan_config]
+  Scan --> Fuse[Fuse point clouds]
+  Home --> Barrier[Wait for both]
+  Fuse --> Barrier
+  Barrier --> Octomap[Add fused cloud as OctoMap]
+  Barrier --> Mesh[Reconstruct surface]
+  Octomap --> Done[Wait for both → completed]
+  Mesh --> Done
+```
+
+The four named states and `home` come directly from the installed
+`preentend_moveit_config/config/preentend.srdf`, for group `preentend`.
+Each MoveGroup goal plans **and executes**; captures only follow successful
+execution. Both robots move together. The default velocity/acceleration scales
+are 0.2. `srdf_file` and `planning_group` can be overridden at startup; the five
+states are validated before the command services become available.
+
+The return-home/undo branch runs concurrently with fusion. The following
+OctoMap and reconstruction branches also run concurrently, after both earlier
+branches succeed. The leaves use asynchronous ROS requests; `ParallelAll`
+keeps tracking every started branch. A failed operation stops progression,
+cancels active motion and drains other requests before entering `failed`.
+There is no automatic retry of calls that write files or modify the scene.
+
+Captures use IDs `1`–`4`, producing
+`<jobs_folder>/<job_id>/<scan_id>/<capture_id>_robot_<i>.pcd`. Storage paths and
+the reconstruction algorithm remain configured in the existing perception
+nodes. Start must use a fresh scan directory: capture services deliberately
+refuse to overwrite files. The panel generates a new scan ID after Reset.
+
+## Stop, Resume and Reset
+
+**Stop** requests cancellation of this orchestrator's current MoveGroup goal.
+The state remains `pausing` until the action reaches a terminal result and all
+started service calls return. Resume is disabled while cancellation is pending.
+The tree stays in memory at its current leaf; completed captures and parallel
+branches stay completed. A ROS service request cannot be canceled, so an
+in-flight capture, fusion or reconstruction finishes while pausing.
+
+**Resume** replans the interrupted motion to the same SRDF target using the
+current robot state. It then continues the scan. If the motion completed just
+before Stop, that successful result is retained. This is task-level resume;
+the canceled trajectory itself is not continued from its old time index.
+MoveIt's cancellation path must work with the active trajectory controller.
+This panel is an operational stop, not an emergency stop.
+
+**Reset** can be requested while running, paused, completed or failed. It first
+stops motion and drains pending service calls, then clears the MoveIt OctoMap
+and undoes `scan_config` if its successful apply has not already been undone.
+A successful undo after returning home is remembered, so Reset skips that
+second removal. Interrupted scans still clean up their outstanding config;
+a failed undo remains pending for the next Reset attempt. Only acknowledged successful
+cleanup returns the system to `idle`, permitting a new Start. A cleanup failure
+leaves the system `failed`; Reset can be retried. Reset retains captured files,
+the mesh and the spawned car, and does not move the robot home.
+
+`motion_timeout` and `cancel_timeout` use a steady clock. Exceeding either
+requests a stop and prevents Resume; the action is still tracked until its
+terminal result arrives. A late goal acceptance is also canceled before any
+new motion is allowed. A lost action result leaves the state `pausing` rather
+than claiming the robot stopped.
+`goal_response_timeout` also bounds nonblocking discovery of service/action
+servers before sending a request. Stop remains available during that wait.
+
+`service_timeout` defaults to 600 seconds. A service timeout has unknown side
+effects: it marks the run failed, cancels other motion and disables Reset/new
+scans in that process. Resolve the remote operation and clear any resulting
+OctoMap/scan config before restarting the orchestrator. There is deliberately
+no blind retry that could duplicate captures or allow a late add after Reset.
+Increase this timeout for expensive reconstruction algorithms.
+
+The in-memory checkpoint and collision-config tracking do not survive process
+restarts. Cleanup of configs left by a previous process requires an explicit
+call to the collision-config undo service. On termination the
+orchestrator requests cancellation and allows up to ten seconds for pending
+operations; shutdown does not automatically clear the scene.
+
+## ROS interfaces
+
+| Endpoint | Type | Request |
+|---|---|---|
+| `/orchestrator/start` | `preentend_orchestrator/srv/StartScan` | `job_id`, `scan_id` |
+| `/orchestrator/stop` | `std_srvs/srv/Trigger` | empty |
+| `/orchestrator/resume` | `std_srvs/srv/Trigger` | empty |
+| `/orchestrator/reset` | `std_srvs/srv/Trigger` | empty |
+| `/orchestrator/cars/list` | `preentend_orchestrator/srv/ListCars` | empty |
+| `/orchestrator/cars/spawn` | `preentend_orchestrator/srv/SpawnCar` | `car` model directory name |
+| `/orchestrator/cars/delete` | `std_srvs/srv/Trigger` | empty |
+
+`StartScan` returns `status`, `message`; Trigger returns `success`, `message`.
+Commands acknowledge acceptance. Observe the reliable, transient-local
+`/orchestrator/status` (`OrchestratorStatus`) for actual completion, active
+leaves and enabled controls. All control endpoints follow the node namespace.
+Perception/MoveIt endpoint names are independently configurable.
+
+```bash
+ros2 service call /orchestrator/start preentend_orchestrator/srv/StartScan \
+  "{job_id: job_1, scan_id: scan_5}"
+ros2 service call /orchestrator/stop std_srvs/srv/Trigger '{}'
+ros2 service call /orchestrator/resume std_srvs/srv/Trigger '{}'
+ros2 service call /orchestrator/reset std_srvs/srv/Trigger '{}'
+```
+
+Registered leaves: `CollisionConfigs` (endpoint chosen by `service_name`, with
+`operation="apply"` or `operation="undo"` to track acknowledged changes),
+`CapturePointClouds`, `FusePointClouds`, `ReconstructSurface`, `AddOctomap`,
+`RemoveOctomap`, `MeshToSdf` and the `MoveToState` MoveGroup action client.
+`MeshToSdf` is available for tree extensions; the requested scan stops at mesh
+reconstruction. Service leaves extend `BT::RosServiceNode`; `MoveToState`
+extends `BT::RosActionNode` and owns its goal/cancel/result futures to verify
+terminal cancellation. `RunGate` wraps each leaf to retain its response while
+paused. The exported `orchestrator_bt_nodes` library and header provide
+`registerServiceNodes`, `registerMotionNode` and shared `RunContext` for reuse.
+Custom trees must keep unique leaf names, wrap operations with `RunGate` and
+drain active operations before halting/replacing the tree.
+Collision-config cleanup leaves can set `skip_if_not_applied="true"` to skip
+an undo when this process has no acknowledged apply left to remove.
+
+## Cars
+
+The dropdown is populated from `car_descriptions/models/*/model.sdf` through
+the car manager. Gazebo Transport queries `/world/<world_name>/scene/info`
+before spawning, then calls `/create` with `allow_renaming=false`. Any existing
+`gazebo_car` or model named after an installed car blocks another spawn,
+including after restarting the manager. A local lock also covers the interval
+before Gazebo's scene reflects a spawn request. Delete clears the car; a
+failed/unknown spawn retains the lock until Delete. The panel disables model
+selection/Spawn while a car exists. Car edits are refused while the workflow
+is running, pausing, paused or resetting.
+
+`config/cars.yaml` configures startup settings: `world_name` (default `preentend_world`), entity
+name, and `x/y/z/yaw` in `pose_frame` (`base_link` by default). A current TF to
+`world_frame` is required. Gazebo calls have a bounded timeout. Bringup adds
+the car models to Gazebo's resource path before launching the server. When
+using another Gazebo launch, include `car_descriptions/models` in the server's
+`GZ_SIM_RESOURCE_PATH` too. `orchestrator.launch.py` accepts `cars_config` and
+`orchestrator_config`; custom world files must use a matching `world_name`.
+
+Tests run against isolated ROS/Gazebo Transport peers and exercise actual BT
+ticks, MoveGroup goal/cancel/result handling, service ordering and parallelism,
+checkpointed Stop/Resume, cleanup, car guards and the Qt panel offscreen.
+The real-MoveIt integration test runs an isolated `move_group` with a mock
+FollowJointTrajectory controller, verifies controller cancellation, and checks
+that the resumed trajectory starts at the stopped joint position.
