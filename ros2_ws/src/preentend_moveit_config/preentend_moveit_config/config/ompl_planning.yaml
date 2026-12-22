@@ -142,6 +142,8 @@ planner_configs:
     type: geometric::TrajOpt
 
 robot_1:
+  projection_evaluator: robot_1_ea_track_link_joint, robot_1_link_1_joint
+  longest_valid_segment_fraction: 0.005
   planner_configs:
     - SBLkConfigDefault
     - ESTkConfigDefault
@@ -169,6 +171,8 @@ robot_1:
     - TrajOptDefault
 
 robot_2:
+  projection_evaluator: robot_2_ea_track_link_joint, robot_2_link_1_joint
+  longest_valid_segment_fraction: 0.005
   planner_configs:
     - SBLkConfigDefault
     - ESTkConfigDefault
@@ -196,8 +200,8 @@ robot_2:
     - TrajOptDefault
 
 preentend:
-  # The combined state space includes both tracks and all twelve arm joints.
-  longest_valid_segment_fraction: 0.0002
+  projection_evaluator: robot_1_ea_track_link_joint, robot_2_ea_track_link_joint
+  longest_valid_segment_fraction: 0.005
   planner_configs:
     - SBLkConfigDefault
     - ESTkConfigDefault
