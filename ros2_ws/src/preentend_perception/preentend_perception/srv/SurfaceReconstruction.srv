@@ -3,5 +3,5 @@ string scan_id
 ---
 bool status
 string message
-# Relative path without .ply: job_id/scan_id/mesh. Empty on failure.
+# Relative output path without .ply; empty on failure.
 string mesh_id

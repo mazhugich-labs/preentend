@@ -1,4 +1,4 @@
-#include "mesh_input.hpp"
+#include "signed_distance.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -9,7 +9,7 @@
 #include <openvdb/tools/MeshToVolume.h>
 #include <rclcpp/rclcpp.hpp>
 
-namespace preentend_perception::mesh_to_sdf
+namespace preentend_perception::signed_distance
 {
 namespace
 {
@@ -81,4 +81,4 @@ uint64_t write_sdf(const MeshInput &mesh, const Settings &settings,
   file.close();
   return grid->activeVoxelCount();
 }
-}  // namespace preentend_perception::mesh_to_sdf
+}  // namespace preentend_perception::signed_distance

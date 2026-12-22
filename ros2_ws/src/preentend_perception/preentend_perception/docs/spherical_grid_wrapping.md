@@ -11,27 +11,12 @@ It implements only external extraction. There is no growing inner sphere or
 second internal mesh. Painting trajectories, paint simulation and robot motion
 are outside this reconstruction plugin's scope.
 
-## Use
-
-Rebuild and source the workspace, then select the supplied configuration:
-
-```bash
-ros2 launch preentend_perception reconstruct_surface_service.launch.py \
-  reconstruction_config:=$(ros2 pkg prefix --share preentend_perception)/config/reconstruct_surface_spherical_grid_wrapping.yaml
-```
-
-The same `reconstruction_config` argument works with
-`preentend_bringup preentend.launch.py`. Set `jobs_folder` in the YAML to match
-capture and fusion. The existing endpoint and file convention apply:
-
-```bash
-ros2 service call /reconstruct_surface preentend_perception/srv/ReconstructSurface \
-  "{job_id: job_1, scan_id: scan_1}"
-```
-
-Input is `<jobs_folder>/<job_id>/<scan_id>/fused.pcd`; output is `mesh.ply` in
-the same folder. Failures preserve the previous mesh. All plugin parameters
-are startup settings, so restart the reconstruction node after editing them.
+This implementation is retained as a reconstruction library backend. The
+production `surface_reconstruction_service` uses morphological shrink wrap;
+it does not expose a separate endpoint or YAML for this experimental backend.
+Use the exported C++ backend interface to experiment, or run its direct
+algorithm tests through the non-installed `algorithm_probe` test executable.
+See the [package README](../README.md) for the production pipeline.
 
 ## Method and implementation choices
 
@@ -142,4 +127,5 @@ sphere. Moving its centre changes which exterior is approximated. Unseen
 regions are discarded, so partial scans can yield open boundaries or separate
 patches. This method intentionally does not promise a watertight solid or a
 complete enclosing mesh. Set `require_closed: true` to fail explicitly when
-the output cannot be passed to `/mesh_to_sdf`, which requires a closed mesh.
+signed-distance conversion requires a closed mesh, so an open result cannot
+be used as the input of that stage.

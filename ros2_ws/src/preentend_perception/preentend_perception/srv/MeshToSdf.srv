@@ -1,7 +1,0 @@
-string job_id
-string scan_id
----
-bool status
-string message
-# Relative path without .vdb: job_id/scan_id/sdf. Empty on failure.
-string sdf_id

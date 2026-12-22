@@ -1,9 +1,15 @@
-Build and source the package:
+Build and source the package and its consumers:
 
 ```bash
-colcon build --symlink-install --packages-up-to preentend_perception
+colcon build --symlink-install --packages-up-to preentend_bringup
 source install/setup.bash
 ```
+
+When upgrading from the old separate reconstruction services, remove the old
+`build/preentend_perception` and `install/preentend_perception` directories in
+`ros2_ws` before rebuilding. This prevents removed executables, generated
+interfaces and launch files from remaining in an existing install. Restart
+bringup after sourcing the rebuilt workspace.
 
 Bringup also starts `/capture_point_clouds`, using
 `preentend_perception/srv/CapturePointClouds`:
@@ -105,235 +111,86 @@ ros2 launch preentend_bringup preentend.launch.py \
   fuse_config:=/path/to/fuse_point_clouds.yaml
 ```
 
-Bringup starts `/reconstruct_surface`, using
-`preentend_perception/srv/ReconstructSurface`:
+Surface reconstruction is provided by one node, `surface_reconstruction_service`,
+with one endpoint, `/surface_reconstruction`:
 
 ```bash
-ros2 service call /reconstruct_surface preentend_perception/srv/ReconstructSurface \
+ros2 service call /surface_reconstruction preentend_perception/srv/SurfaceReconstruction \
   "{job_id: job_1, scan_id: scan_1}"
 ```
 
-It reads `<jobs_folder>/<job_id>/<scan_id>/fused.pcd`, passes its finite XYZ
-points to the selected algorithm plugin, validates the triangle mesh, and saves
-`<jobs_folder>/<job_id>/<scan_id>/mesh.ply`. The response contains `status`,
-`message` (algorithm, input point count, vertex and triangle counts), and
-`mesh_id: job_1/scan_1/mesh` without the extension. The binary little-endian PLY
-stores double-precision XYZ vertices and triangular faces, with the input frame
-in a `comment frame_id:` header entry when available. It contains geometry;
-point colors and other attributes are not transferred to the mesh.
-The fused PCD is preserved. Reruns replace the mesh after a complete write;
-failed requests leave the previous mesh intact and return an empty mesh ID.
-Requests run sequentially.
+The node reads `<jobs_folder>/<job_id>/<scan_id>/fused.pcd` and runs the complete
+chain in its own process: **morphological shrink wrap → signed distance field →
+curvature smoothing → triangle mesh extraction**. It saves `mesh.ply` by default.
+The response contains `status`, `message` (stage/error or mesh counts), and
+`mesh_id: job_1/scan_1/mesh`, without `.ply`; failures return an empty ID.
+Capture and fusion precede reconstruction. No other reconstruction services
+are required or exposed.
 
-Select the plugin and configure it in `config/reconstruct_surface.yaml`:
+Input PCDs may be binary, ASCII or binary-compressed, with scalar float32 or
+float64 XYZ. Nonfinite points are discarded. The final binary little-endian PLY
+stores double-precision XYZ and uint32 triangle indices. It preserves the cloud
+frame in a `comment frame_id:` entry and records the input's relative ID in a
+`source_cloud` comment. There is no TF transformation during reconstruction.
+The SDF transform retains the input frame, and temporary rebasing preserves
+local detail at large world positions. Colors/normals are not transferred.
 
-```yaml
-reconstruct_surface_service:
-  ros__parameters:
-    jobs_folder: /home/ros2_ws/jobs
-    algorithm_plugin: preentend_perception/CgalAlphaWrapping
-    algorithm:
-      alpha: 0.1
-      offset: 0.01
-```
+Intermediates stay in a private temporary directory inside the scan folder and
+are removed after success or failure. Only the completed final mesh is published,
+using atomic replacement. A failed stage preserves the previous completed mesh
+and reports its name in the response. Calls are serialized and reload the
+current `fused.pcd`; they do not reuse old meshes or SDF files.
 
-These are startup parameters: restart the node after changing them.
-`jobs_folder` must match capture/fusion. The first plugin uses CGAL's point-set
-Alpha Wrapping with positive finite `algorithm.alpha` and `algorithm.offset`
-in metres. Alpha controls the size of features that can be resolved; smaller
-values generally retain more detail and increase computation. Offset controls
-the distance of the enclosing surface from the points. The plugin deduplicates
-points, requires at least four distinct finite points, and checks for a
-nonempty closed triangle mesh. Planar inputs are supported, and point normals
-are not required. Reconstruction runs on request and can take time for large
-clouds or fine parameters.
+Configure all stages in `config/surface_reconstruction.yaml`:
 
-The second plugin, `preentend_perception/CooperativeEvolutions`, implements
-Lu and Liu's cooperative inner/outer mesh evolution and central surface
-fitting. Select `config/reconstruct_surface_cooperative_evolutions.yaml` using
-the same launch argument below. Its parameters, seed placement, numerical
-choices, and experimental limitations are documented in
-[cooperative_evolutions.md](docs/cooperative_evolutions.md).
+| Setting | Meaning |
+| --- | --- |
+| `jobs_folder` | Shared scan storage root; bundled value `/home/ros2_ws/jobs` |
+| `output_filename` | Final PLY basename, default `mesh.ply` |
+| `morphological.*` | Morphological voxel size, sphere level, fitting and resource budgets |
+| `sdf.voxel_size` | Distance-field voxel size in metres, default `0.05` |
+| `sdf.exterior_band_width`, `sdf.interior_band_width` | Narrow-band widths in voxels, default `3.0` |
+| `smoothing.algorithm` | `mean_curvature` (default), `laplacian`, or `gaussian` |
+| `smoothing.iterations` | Number of filter steps, default `5`, valid range 1–1000 |
+| `smoothing.kernel_width` | Gaussian kernel radius in voxels, default `1`, valid range 1–8 |
+| `meshing.isovalue` | Surface distance to extract, default `0.0` |
+| `meshing.adaptivity` | Polygon reduction, from `0.0` (full detail) to `1.0` |
+| `max_active_voxels` | Active voxel limit for smoothing and final extraction |
 
-`preentend_perception/MorphologicalShrinkWrap` is an experimental implementation
-of Suriyababu, Vuik and Möller's morphological shrink-wrap pipeline (2023).
-It uses CGAL advancing-front triangulation, solid-angle inside/outside
-classification, OpenVDB voxel dilation/erosion and surface extraction, then
-point projection and smoothing. Select
-`config/reconstruct_surface_morphological_shrink_wrap.yaml`; the existing
-default plugin remains Alpha Wrapping. The topological sphere level controls
-how many voxel layers are dilated to close holes. Successful results are
-checked for a single closed, non-self-intersecting, genus-zero mesh by default.
-See [morphological_shrink_wrap.md](docs/morphological_shrink_wrap.md) for the
-paper mapping, parameters, substitutions and limitations.
+Reconstruction is fixed to `MorphologicalShrinkWrap`. Its voxel size and the
+SDF voxel size are independent; both are `0.05` metres in the bundled config.
+See [the morphology notes](docs/morphological_shrink_wrap.md) for the method,
+parameters and numerical limits. SDF bands must be at least three voxels wide,
+or `kernel_width + 1` for Gaussian if larger. Smoothing may shrink surfaces and
+remove small features; it does not preserve volume. The SDF uses negative-inside,
+positive-outside distances, clamped outside its narrow band. Meshing isovalues
+must lie inside the resolved band. Resource budgets are checks between steps,
+not strict peak-memory limits.
 
-`preentend_perception/SphericalGridWrapping` implements the contracting-sphere
-surface extraction in Nieto Bastida and Lin's spray-painting paper (2023).
-It finds the first cloud contact along each spherical-grid direction and stops
-adjacent vertices after a configurable delay to limit penetration into openings.
-Only the external, contracting branch is implemented. Select
-`config/reconstruct_surface_spherical_grid_wrapping.yaml`. It can return open
-surface patches; set `algorithm.require_closed: true` when a closed result is
-needed for `/mesh_to_sdf`. Sphere placement, parameters and numerical choices
-are described in [spherical_grid_wrapping.md](docs/spherical_grid_wrapping.md).
-
-To launch only reconstruction or override its config in bringup:
+**All processing and storage settings are startup-only.** Live updates are
+rejected, including the morphology backend's cached settings. Edit this node's
+config and restart it:
 
 ```bash
-ros2 launch preentend_perception reconstruct_surface_service.launch.py \
-  reconstruction_config:=/path/to/reconstruct_surface.yaml
-ros2 launch preentend_bringup preentend.launch.py \
-  reconstruction_config:=/path/to/reconstruct_surface.yaml
+ros2 launch preentend_perception surface_reconstruction_service.launch.py \
+  surface_reconstruction_config:=/path/to/surface_reconstruction.yaml
 ```
 
-Bringup also starts `/mesh_to_sdf`, using `preentend_perception/srv/MeshToSdf`:
+Bringup accepts the same `surface_reconstruction_config` override. The behavior
+tree calls this service after fusion, alongside OctoMap loading, and waits for
+both before reporting scan completion. Keep the shared jobs folder and
+`output_filename: mesh.ply` for the standard scan artifact.
 
-```bash
-ros2 service call /mesh_to_sdf preentend_perception/srv/MeshToSdf \
-  "{job_id: job_1, scan_id: scan_1}"
-```
-
-It reads `<jobs_folder>/<job_id>/<scan_id>/mesh.ply`, converts the closed
-triangle mesh with OpenVDB, and saves `<jobs_folder>/<job_id>/<scan_id>/sdf.vdb`.
-The response contains `status`, `message` (triangle count, active voxel count,
-and voxel size), and `sdf_id: job_1/scan_1/sdf` without `.vdb`; failures return
-an empty ID. ASCII and binary PLY inputs are supported, including the
-double-precision binary mesh produced by `/reconstruct_surface`. Nonfinite,
-degenerate, open, and self-intersecting meshes are rejected. The input mesh is
-preserved. Successful reruns atomically replace `sdf.vdb`; failed requests
-preserve the previous file and remove temporary output. Requests are serialized.
-
-The file contains one `FloatGrid` named `sdf`, with grid class `LEVEL_SET`.
-Distances are in metres, negative inside and positive outside. This is a
-**narrow-band** signed distance field: beyond the configured bands, values
-saturate at `-interior_band_width * voxel_size` inside and
-`+exterior_band_width * voxel_size` outside. They are not exact far-field
-distances. The grid's transform maps indices into the original mesh frame;
-its origin is the mesh bounding-box centre. Mesh coordinates are temporarily
-rebased during conversion to preserve local detail at large world positions.
-The PLY `comment frame_id:` entry, when present, is retained as grid metadata
-`frame_id`. Other metadata includes `source_mesh` (relative mesh ID),
-`distance_units`, `sign_convention`, `voxel_size`, and both band widths.
-Normals, vertex colors, and other mesh attributes are not transferred.
-
-Configure the node in `config/mesh_to_sdf.yaml`:
-
-| Parameter | Default | Meaning |
-| --- | --- | --- |
-| `jobs_folder` | `/home/ros2_ws/jobs` in bundled config | Shared storage directory; read-only after startup |
-| `voxel_size` | `0.01` | Positive finite voxel length in metres |
-| `exterior_band_width` | `3.0` | Exterior band width in voxels, at least 1 |
-| `interior_band_width` | `3.0` | Interior band width in voxels, at least 1 |
-
-The three numeric parameters accept live updates through `ros2 param set`;
-each request uses one snapshot of their current values. Invalid updates are
-rejected. For example:
-
-```bash
-ros2 param set /mesh_to_sdf_service voxel_size 0.02
-ros2 launch preentend_perception mesh_to_sdf_service.launch.py \
-  sdf_config:=/path/to/mesh_to_sdf.yaml
-ros2 launch preentend_bringup preentend.launch.py \
-  sdf_config:=/path/to/mesh_to_sdf.yaml
-```
-
-`jobs_folder` must match capture, fusion, and reconstruction. Smaller voxels
-and wider bands increase computation and memory usage. The OpenVDB development
-dependency (`libopenvdb-dev`) is already included in the Dockerfile.
-
-The public plugin interface is
-`include/preentend_perception/surface_reconstruction.hpp`.
-Implement `preentend_perception::SurfaceReconstruction` in a shared library:
-`configure(rclcpp::Node&, const std::string&)` declares the algorithm's
-parameters below the supplied `algorithm` prefix, and
-`reconstruct(const std::vector<Point3>&)` returns a `TriangleMesh` containing
-vertices and zero-based triangle indices. Throw a `std::exception` on failure.
-The interface uses standard C++ geometry containers; CGAL types remain inside
-the CGAL plugin. The service handles PCD loading, output validation, and PLY IO
-for every algorithm.
-
-In a separate plugin package, find `preentend_perception` and `pluginlib`, link
-the plugin target to
-`preentend_perception::surface_reconstruction_interface`, and export the class
-with `PLUGINLIB_EXPORT_CLASS(YourAlgorithm,
-preentend_perception::SurfaceReconstruction)`. Register a plugin XML using
-`pluginlib_export_plugin_description_file(preentend_perception your_plugins.xml)`
-and install the shared library into `lib`. The XML's `base_class_type` is
-`preentend_perception::SurfaceReconstruction`; use its class `name` as
-`algorithm_plugin`. Select another plugin in config without changing the
-service or its request type. The bundled
-`surface_reconstruction_plugins.xml` and `src/plugins/cgal_alpha_wrapping/cgal_alpha_wrapping.cpp`
-provide the complete registration example.
-
-Preentend bringup includes the camera filtering pipeline. To run the pipeline
-separately with robot TF and the simulation clock available:
-
-```bash
-ros2 launch preentend_perception point_cloud_filter.launch.py
-```
-
-For each robot (`N` is `1` or `2`), independent nodes run these stages:
-
-1. `box_containment_filter` reads `/camera/robot_N/depth/points` and publishes
-   `/camera/robot_N/depth/points/box_filtered`, keeping only points inside the box.
-2. The existing `robot_self_filter` reads that cropped cloud and publishes
-   `/camera/robot_N/depth/points/self_filtered`, removing either robot's collision
-   geometry using the shared `config/robot_self_filter.yaml`.
-
-The shared self-filter YAML uses `/**: ros__parameters:`. The launch expands
-`{robot}` in its parameter keys and string values separately for each camera:
-
-```yaml
-    self_see_links:
-      # Keep the shared names list containing links from both robots.
-      "{robot}_camera_link":
-        shadow: false
-```
-
-For `robot_1_self_filter`, this disables shadows for `robot_1_camera_link`;
-`robot_2_camera_link` keeps the default `shadow: true`. The second filter applies
-the inverse assignment. Containment filtering remains active for both cameras.
-
-Both box nodes share `config/box_containment_filter.yaml`. Its parameters are
-read at startup:
-
-| Parameter | Meaning | Default |
-| --- | --- | --- |
-| `box.size` | Full X/Y/Z lengths in metres, all positive | `[6.0, 3.0, 2.5]` |
-| `box.origin` | Box centre in `box.frame`, metres | `[0.0, 0.0, 1.3]` |
-| `box.frame` | TF frame defining the box pose | `base_link` |
-| `box.rpy` | Roll/pitch/yaw in radians in that frame | `[0.0, 0.0, 0.0]` |
-| `transform_timeout` | TF wait timeout in seconds | `0.1` |
-| `max_queue_size` | Input queue depth | `1` |
-
-The box node accepts float32 XYZ point fields, preserves all other fields and
-the input header, and publishes a compact cloud in the original cloud frame.
-It includes points on the box boundaries and rejects nonfinite points.
-Containment uses TF at the cloud timestamp; missing transforms cause that
-cloud to be dropped. The self-filter uses its own camera sensor frame and
-expands the robot description from `preentend_description`.
-
-The box executable also runs independently on remappable `cloud_in`/`cloud_out` topics:
-
-```bash
-ros2 run preentend_perception box_containment_filter --ros-args \
-  -r cloud_in:=/points -r cloud_out:=/points/box_filtered \
-  -p box.frame:=base_link -p use_sim_time:=true
-```
-
-Debug collision markers are available on `/perception/robot_N/collision_shapes`.
-Box edges are published once at startup as a `visualization_msgs/Marker` on
-`/perception/box_edges`. The pipeline enables marker publication only on the
-first box node because both cameras use the same box. In RViz, add a **Marker**
-display for this topic and set its **Durability Policy** to **Transient Local** to receive
-the saved marker when opening RViz later. The marker contains all 12 edges,
-uses the configured box pose and frame, and follows that frame through TF.
-The standalone box executable publishes the same marker on `box_edges` by
-default; set `publish_box_edges:=false` to disable visualization for that node.
-
-The pipeline launch accepts `filter_config:=/path/to/self_filter.yaml`,
-`box_filter_config:=/path/to/box.yaml`,
-`description_file:=/path/to/robot.urdf.xacro`, and `use_sim_time:=false` overrides.
+The internal stages live under `src/surface_reconstruction/`. Algorithm
+libraries remain registered in `surface_reconstruction_plugins.xml`, with the
+public `SurfaceReconstruction` backend interface in
+`include/preentend_perception/surface_reconstruction.hpp`. Morphological shrink
+wrap is used by the production node. Alpha wrapping, cooperative evolutions
+and spherical-grid wrapping remain library backends for experimentation; their
+geometry/configuration tests invoke a test-only probe directly, without old
+ROS service APIs. The probe is not installed. Details are in
+[cooperative evolutions](docs/cooperative_evolutions.md) and
+[spherical-grid wrapping](docs/spherical_grid_wrapping.md).
 
 Bringup starts `pcd_to_moveit_octomap_service` with two services:
 
@@ -463,4 +320,64 @@ To start only the scene service, with optional config and endpoint overrides:
 ros2 launch preentend_perception update_planning_scene_service.launch.py \
   collision_configs_file:=/path/to/collision_configs.yaml \
   apply_planning_scene_service:=/apply_planning_scene service_timeout:=5.0
+```
+
+Bringup starts `mesh_segmentation_service`, exposing `/mesh_segmentation` with
+`preentend_perception/srv/MeshSegmentation`:
+
+```bash
+ros2 service call /mesh_segmentation preentend_perception/srv/MeshSegmentation \
+  "{job_id: job_1, scan_id: scan_1}"
+```
+
+It reads `<jobs_folder>/<job_id>/<scan_id>/mesh.ply` and writes
+`robot_1_mesh.ply` and `robot_2_mesh.ply` in the same directory. The response has
+`bool status`, `string message`, and `string[] mesh_ids`, ordered as
+`job_1/scan_1/robot_1_mesh` and `job_1/scan_1/robot_2_mesh` without extensions.
+Errors return false and empty IDs. Both outputs are staged before replacing
+existing files; ordinary write errors preserve the previous pair. Replacement
+of two separate files is not atomic across a process/system crash. The source
+mesh is preserved. Requests run sequentially.
+
+The longitudinal direction is the largest principal axis of the surface
+projected onto the ground plane. PCA uses exact triangle surface-area moments,
+so uneven triangulation does not bias the direction. A vertical plane parallel
+to this axis splits the midpoint of the mesh's lateral bounds, handling a car
+that is rotated or translated in its frame. This estimates a longitudinal
+center plane, rather than equal surface area for asymmetric cars. Nearly round
+or otherwise ambiguous shapes fail instead of selecting an arbitrary axis.
+Only the car should be present in the input; large extraneous geometry can
+change the inferred direction and bounds.
+
+Crossing triangles are clipped at the plane, with shared intersection vertices
+and preserved face winding. The outputs contain the original exterior surface
+with an **open seam**, without caps or interior surfaces. Fully coplanar faces
+belong to robot 1. Binary little-endian PLY outputs contain double XYZ and
+triangle indices plus `frame_id` and `source_mesh` comments. Other vertex/face
+attributes are not copied. Input PLY may be ASCII or binary and must contain
+valid nondegenerate triangles; a closed mesh is not required. Coordinates stay
+in the input frame, without applying TF.
+
+Configure `config/mesh_segmentation.yaml` (startup-only parameters):
+
+| Parameter | Default |
+| --- | --- |
+| `jobs_folder` | `/home/ros2_ws/jobs` in the bundled config |
+| `input_filename` | `mesh.ply` |
+| `up_direction` | `[0.0, 0.0, 1.0]` in the input frame |
+| `robot_1_side_direction` | `[0.0, 1.0, 0.0]`; robot 2 gets the opposite side |
+| `minimum_axis_ratio` | `1.1`, ratio of principal horizontal standard deviations |
+| `plane_tolerance` | `1.0e-9` meters, vertices within this distance snap to the plane |
+
+Robot assignment matches the current robot bases at positive/negative Y.
+Directions can be changed for another cell or mesh frame. The response message
+also includes the inferred plane origin and normal pointing toward robot 1.
+The node is available in bringup but is currently called explicitly, after
+surface reconstruction; it is not an additional behavior-tree stage.
+
+```bash
+ros2 launch preentend_perception mesh_segmentation_service.launch.py \
+  mesh_segmentation_config:=/path/to/mesh_segmentation.yaml
+ros2 launch preentend_bringup preentend.launch.py \
+  mesh_segmentation_config:=/path/to/mesh_segmentation.yaml
 ```

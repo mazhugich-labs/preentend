@@ -4,8 +4,7 @@
 #include <preentend_perception/srv/collision_configs.hpp>
 #include <preentend_perception/srv/capture_point_clouds.hpp>
 #include <preentend_perception/srv/fuse_point_clouds.hpp>
-#include <preentend_perception/srv/reconstruct_surface.hpp>
-#include <preentend_perception/srv/mesh_to_sdf.hpp>
+#include <preentend_perception/srv/surface_reconstruction.hpp>
 #include <preentend_perception/srv/add_pcd_to_moveit_octomap.hpp>
 #include <preentend_perception/srv/remove_pcd_from_moveit_octomap.hpp>
 #include <chrono>
@@ -26,6 +25,13 @@ public:
   static BT::PortsList providedPorts() { return {}; }
   BT::NodeStatus tick() override
   {
+    // A completed Sequence resets child statuses without calling halt() on
+    // completed leaves. Start a fresh invocation when a parent resets us.
+    if (status() == BT::NodeStatus::IDLE)
+    {
+      started_ = false;
+      result_ = BT::NodeStatus::IDLE;
+    }
     setStatus(BT::NodeStatus::RUNNING);
     if (result_ == BT::NodeStatus::IDLE)
     {
@@ -186,8 +192,7 @@ void registerServiceNodes(BT::BehaviorTreeFactory& factory, const BT::RosNodePar
   factory.registerNodeType<ServiceLeaf<srv::CollisionConfigs>>("CollisionConfigs", params, context, discovery_timeout);
   factory.registerNodeType<ServiceLeaf<srv::CapturePointClouds>>("CapturePointClouds", params, context, discovery_timeout);
   factory.registerNodeType<ServiceLeaf<srv::FusePointClouds>>("FusePointClouds", params, context, discovery_timeout);
-  factory.registerNodeType<ServiceLeaf<srv::ReconstructSurface>>("ReconstructSurface", params, context, discovery_timeout);
-  factory.registerNodeType<ServiceLeaf<srv::MeshToSdf>>("MeshToSdf", params, context, discovery_timeout);
+  factory.registerNodeType<ServiceLeaf<srv::SurfaceReconstruction>>("SurfaceReconstruction", params, context, discovery_timeout);
   factory.registerNodeType<ServiceLeaf<srv::AddPcdToMoveitOctomap>>("AddOctomap", params, context, discovery_timeout);
   factory.registerNodeType<ServiceLeaf<srv::RemovePcdFromMoveitOctomap>>("RemoveOctomap", params, context, discovery_timeout);
 }

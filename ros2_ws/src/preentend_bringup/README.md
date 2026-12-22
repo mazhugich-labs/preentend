@@ -14,6 +14,10 @@ are ready. Filtered clouds are published on
 `/camera/robot_N/depth/points/self_filtered` for robots 1 and 2, after the
 independent box containment stage on `/camera/robot_N/depth/points/box_filtered`.
 All simulation nodes use simulation time.
+The behavior tree scans the car, fuses the captures, and runs complete surface
+reconstruction in parallel with OctoMap loading. It reports completion after
+both succeed. Reconstruction settings are supplied through
+`surface_reconstruction_config`; RViz displays the resulting planning scene.
 Bringup also starts `update_planning_scene_service` for applying or undoing
 named plane configurations through `/apply_collision_configs_server` and
 `/undo_collision_configs_server`. Definitions are in perception's
@@ -34,18 +38,26 @@ PCD captures of a scan into `fused.pcd`. Requests use
 `preentend_perception/srv/FusePointClouds` with `job_id` and `scan_id`.
 Set its jobs folder and voxel leaf size with
 `fuse_config:=/path/to/fuse_point_clouds.yaml` (defaults in perception's config).
-Bringup starts `/reconstruct_surface` to reconstruct `mesh.ply` from the scan's
-`fused.pcd`. Requests use `preentend_perception/srv/ReconstructSurface` with
-`job_id` and `scan_id`. The default plugin is CGAL Alpha Wrapping; select the
-algorithm and its parameters using
-`reconstruction_config:=/path/to/reconstruct_surface.yaml`.
-Bringup also starts `/mesh_to_sdf` to convert the scan's closed `mesh.ply` into
-an OpenVDB narrow-band signed distance field, saved as `sdf.vdb` alongside it.
-Requests use `preentend_perception/srv/MeshToSdf` with `job_id` and `scan_id`.
-Configure the shared jobs folder, voxel size in metres, and interior/exterior
-band widths in voxels with `sdf_config:=/path/to/mesh_to_sdf.yaml`.
-Voxel size and band widths can also be updated through ROS parameters for the
-next request. See the perception README for distance conventions and metadata.
+Bringup starts `surface_reconstruction_service`, exposing `/surface_reconstruction`
+with `preentend_perception/srv/SurfaceReconstruction` (`job_id`, `scan_id`). It
+runs morphological shrink wrap → SDF conversion → curvature smoothing → mesh
+extraction inside one process and writes `mesh.ply`. The behavior tree calls
+this endpoint after fusion, in parallel with OctoMap loading, and waits for
+both before reporting scan completion. All stage/storage settings are in
+`surface_reconstruction_config:=/path/to/surface_reconstruction.yaml`. Keep
+`output_filename: mesh.ply` for the standard scan artifact. The superseded per-stage
+nodes and launch/config arguments have been removed.
+
+Bringup also starts `mesh_segmentation_service`, exposing `/mesh_segmentation`
+with `preentend_perception/srv/MeshSegmentation` (`job_id`, `scan_id`). Call it
+after reconstruction to split `mesh.ply` along its estimated longitudinal
+center plane, accounting for car rotation. It saves `robot_1_mesh.ply` on the
+positive-Y side and `robot_2_mesh.ply` on the opposite side and returns their
+relative IDs without extensions. Override storage, input filename, and side/up
+directions with `mesh_segmentation_config:=/path/to/mesh_segmentation.yaml`.
+Segmentation is available for explicit calls; the scan behavior tree still
+finishes after reconstruction and OctoMap loading. See the perception README
+for clipping and configuration details.
 
 Bringup starts `pcd_to_moveit_octomap_service` to load a scan's `fused.pcd` as
 MoveIt's world OctoMap. Call `/pcd_to_moveit_octomap/add` with
@@ -61,7 +73,7 @@ Bringup also starts the behavior tree orchestrator, car manager and Qt control
 panel from `preentend_orchestrator`. The panel selects/spawns/deletes a single
 car and provides Start, Stop/Resume and Reset. Start applies `scan_config`,
 executes the four SRDF viewpoints and captures, returns home while fusing, then
-adds the OctoMap while reconstructing the surface. Stop cancels active motion;
+adds the OctoMap while running the complete point-cloud-to-mesh pipeline. Stop cancels active motion;
 Resume replans the interrupted target while retaining completed captures.
 Reset clears the OctoMap and `scan_config` before allowing another scan.
 See [the orchestrator README](../preentend_orchestrator/README.md) for

@@ -5,7 +5,8 @@ from collections import Counter
 import numpy as np
 import pytest
 
-from test_reconstruct_surface_service import reconstruction, read_mesh  # noqa: F401
+from algorithm_test_support import reconstruction
+from reconstruction_helpers import read_mesh  # noqa: F401
 from test_cooperative_evolutions import sphere, assert_closed
 from test_fuse_point_clouds_service import write_pcd
 
@@ -232,5 +233,5 @@ def test_rejects_bad_plugin_parameters_at_startup(reconstruction, options):
     _, process = start(**parameters(**options))
     assert process.wait(timeout=5) != 0
     output = process.communicate()[0]
-    assert '[ERROR]' in output and 'reconstruct_surface_service' in output
+    assert '[ERROR]' in output and 'surface_reconstruction_probe' in output
     assert 'Could not load library' not in output

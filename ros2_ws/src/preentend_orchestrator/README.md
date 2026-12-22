@@ -2,7 +2,7 @@
 
 `preentend_orchestrator` runs an editable BehaviorTree.CPP tree using the
 workspace's **BehaviorTree.ROS2** package. A Qt desktop panel controls the tree
-and manages cars in Gazebo. Nothing moves until **Start** is pressed.
+and manages cars in Gazebo. Bringup enables the scan workflow. Nothing moves until **Start** is pressed.
 
 Build the new package and its workspace dependencies, then source the overlay:
 
@@ -41,9 +41,10 @@ flowchart TD
   Home --> Barrier[Wait for both]
   Fuse --> Barrier
   Barrier --> Octomap[Add fused cloud as OctoMap]
-  Barrier --> Mesh[Reconstruct surface]
-  Octomap --> Done[Wait for both → completed]
-  Mesh --> Done
+  Barrier --> Mesh[Point cloud → morphological wrap → SDF<br/>→ curvature smoothing → mesh.ply]
+  Octomap --> Ready[Wait for both]
+  Mesh --> Ready
+  Ready --> Done[Scan completed]
 ```
 
 The four named states and `home` come directly from the installed
@@ -53,17 +54,25 @@ execution. Both robots move together. The default velocity/acceleration scales
 are 0.2. `srdf_file` and `planning_group` can be overridden at startup; the five
 states are validated before the command services become available.
 
-The return-home/undo branch runs concurrently with fusion. The following
-OctoMap and reconstruction branches also run concurrently, after both earlier
-branches succeed. The leaves use asynchronous ROS requests; `ParallelAll`
+The return-home/undo branch runs concurrently with fusion. Next,
+OctoMap loading and the complete `/surface_reconstruction` pipeline run concurrently,
+after both earlier branches succeed. The `SurfaceReconstruction` leaf sends `job_id`
+and `scan_id` once; the processing node performs morphology, SDF conversion,
+curvature smoothing and mesh extraction internally. The scan completes
+only after both the OctoMap and final processed mesh succeed. The leaves use
+asynchronous ROS requests; `ParallelAll`
 keeps tracking every started branch. A failed operation stops progression,
 cancels active motion and drains other requests before entering `failed`.
 There is no automatic retry of calls that write files or modify the scene.
 
 Captures use IDs `1`–`4`, producing
 `<jobs_folder>/<job_id>/<scan_id>/<capture_id>_robot_<i>.pcd`. Storage paths and
-the reconstruction algorithm remain configured in the existing perception
-nodes. Start must use a fresh scan directory: capture services deliberately
+processing remain configured in the perception nodes. The complete mesh
+pipeline uses `preentend_perception/config/surface_reconstruction.yaml`, passed to
+bringup as `surface_reconstruction_config`. The standard output is
+`mesh.ply` in the scan directory. The `endpoints.surface_reconstruction`
+setting selects the single reconstruction service. Start must use a fresh scan
+directory: capture services deliberately
 refuse to overwrite files. The panel generates a new scan ID after Reset.
 
 ## Stop, Resume and Reset
@@ -73,7 +82,8 @@ The state remains `pausing` until the action reaches a terminal result and all
 started service calls return. Resume is disabled while cancellation is pending.
 The tree stays in memory at its current leaf; completed captures and parallel
 branches stay completed. A ROS service request cannot be canceled, so an
-in-flight capture, fusion or reconstruction finishes while pausing.
+in-flight capture, fusion or complete point-cloud-to-mesh processing finishes
+while pausing. Its successful result is retained; Resume does not rerun it.
 
 **Resume** replans the interrupted motion to the same SRDF target using the
 current robot state. It then continues the scan. If the motion completed just
@@ -105,7 +115,8 @@ effects: it marks the run failed, cancels other motion and disables Reset/new
 scans in that process. Resolve the remote operation and clear any resulting
 OctoMap/scan config before restarting the orchestrator. There is deliberately
 no blind retry that could duplicate captures or allow a late add after Reset.
-Increase this timeout for expensive reconstruction algorithms.
+Increase this timeout when the combined morphology/SDF/smoothing/meshing call
+can take longer than the configured service deadline.
 
 The in-memory checkpoint and collision-config tracking do not survive process
 restarts. Cleanup of configs left by a previous process requires an explicit
@@ -141,10 +152,10 @@ ros2 service call /orchestrator/reset std_srvs/srv/Trigger '{}'
 
 Registered leaves: `CollisionConfigs` (endpoint chosen by `service_name`, with
 `operation="apply"` or `operation="undo"` to track acknowledged changes),
-`CapturePointClouds`, `FusePointClouds`, `ReconstructSurface`, `AddOctomap`,
-`RemoveOctomap`, `MeshToSdf` and the `MoveToState` MoveGroup action client.
-`MeshToSdf` is available for tree extensions; the requested scan stops at mesh
-reconstruction. Service leaves extend `BT::RosServiceNode`; `MoveToState`
+`CapturePointClouds`, `FusePointClouds`, `SurfaceReconstruction`, `AddOctomap`,
+`RemoveOctomap`, and the `MoveToState` MoveGroup action client. The default scan
+tree uses this single reconstruction leaf; per-stage reconstruction clients
+have been removed. Service leaves extend `BT::RosServiceNode`; `MoveToState`
 extends `BT::RosActionNode` and owns its goal/cancel/result futures to verify
 terminal cancellation. `RunGate` wraps each leaf to retain its response while
 paused. The exported `orchestrator_bt_nodes` library and header provide

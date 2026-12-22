@@ -10,7 +10,7 @@ preentend_orchestrator:
     goal_response_timeout: 5.0
     motion_timeout: 180.0
     cancel_timeout: 10.0
-    # Reconstruction may be slow. A timed-out service has unknown side effects
+    # The complete point-cloud-to-mesh pipeline may be slow. A timed-out service has unknown side effects
     # and blocks reset/new scans; resolve that remote operation before restart.
     service_timeout: 600.0
     tick_period: 0.02
@@ -20,7 +20,6 @@ preentend_orchestrator:
       undo_configs: /undo_collision_configs_server
       capture: /capture_point_clouds
       fuse: /fuse_point_clouds
-      reconstruct: /reconstruct_surface
-      mesh_to_sdf: /mesh_to_sdf
+      surface_reconstruction: /surface_reconstruction
       add_octomap: /pcd_to_moveit_octomap/add
       remove_octomap: /pcd_to_moveit_octomap/remove

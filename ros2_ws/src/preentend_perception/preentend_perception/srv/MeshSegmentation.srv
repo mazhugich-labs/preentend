@@ -1,0 +1,7 @@
+string job_id
+string scan_id
+---
+bool status
+string message
+# Relative paths without .ply, ordered robot_1 then robot_2. Empty on failure.
+string[] mesh_ids

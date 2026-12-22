@@ -120,8 +120,6 @@ target_link_libraries(
   ${FANN_LIBRARIES}
   ${OpenMP_LIBS}
 
-  -static-libgcc
-  -static-libstdc++
 )
 
 add_library(${PROJECT_NAME}_plugin SHARED

@@ -21,7 +21,7 @@
       </ParallelAll>
       <ParallelAll name="OctomapAndMesh" max_failures="1">
         <RunGate><AddOctomap name="AddOctomap" service_name="{add_octomap}" job_id="{job_id}" scan_id="{scan_id}"/></RunGate>
-        <RunGate><ReconstructSurface name="Reconstruct" service_name="{reconstruct}" job_id="{job_id}" scan_id="{scan_id}"/></RunGate>
+        <RunGate><SurfaceReconstruction name="SurfaceReconstruction" service_name="{surface_reconstruction}" job_id="{job_id}" scan_id="{scan_id}"/></RunGate>
       </ParallelAll>
     </Sequence>
   </BehaviorTree>

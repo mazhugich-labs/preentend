@@ -160,19 +160,17 @@ def generate_launch_description():
         ),
         launch_arguments={"fuse_config": LaunchConfiguration("fuse_config")}.items(),
     )
-    reconstruct_surface = IncludeLaunchDescription(
+    surface_reconstruction = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
-            os.path.join(perception_share, "launch", "reconstruct_surface_service.launch.py")
+            os.path.join(perception_share, "launch", "surface_reconstruction_service.launch.py")
         ),
-        launch_arguments={
-            "reconstruction_config": LaunchConfiguration("reconstruction_config"),
-        }.items(),
+        launch_arguments={"surface_reconstruction_config": LaunchConfiguration("surface_reconstruction_config")}.items(),
     )
-    mesh_to_sdf = IncludeLaunchDescription(
+    mesh_segmentation = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
-            os.path.join(perception_share, "launch", "mesh_to_sdf_service.launch.py")
+            os.path.join(perception_share, "launch", "mesh_segmentation_service.launch.py")
         ),
-        launch_arguments={"sdf_config": LaunchConfiguration("sdf_config")}.items(),
+        launch_arguments={"mesh_segmentation_config": LaunchConfiguration("mesh_segmentation_config")}.items(),
     )
     pcd_to_moveit_octomap = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -233,14 +231,14 @@ def generate_launch_description():
             description="Cloud fusion storage folder and voxel leaf size",
         ),
         DeclareLaunchArgument(
-            "reconstruction_config",
-            default_value=os.path.join(perception_share, "config", "reconstruct_surface.yaml"),
-            description="Surface reconstruction storage folder, plugin, and algorithm parameters",
+            "surface_reconstruction_config",
+            default_value=os.path.join(perception_share, "config", "surface_reconstruction.yaml"),
+            description="Independent complete point-cloud-to-mesh pipeline configuration",
         ),
         DeclareLaunchArgument(
-            "sdf_config",
-            default_value=os.path.join(perception_share, "config", "mesh_to_sdf.yaml"),
-            description="Mesh-to-SDF storage folder, voxel size, and narrow-band widths",
+            "mesh_segmentation_config",
+            default_value=os.path.join(perception_share, "config", "mesh_segmentation.yaml"),
+            description="Longitudinal mesh split, storage, and robot side assignment",
         ),
         DeclareLaunchArgument(
             "pcd_octomap_config",
@@ -263,7 +261,7 @@ def generate_launch_description():
             target_action=inactive_controllers,
             on_exit=_start_after_success(
                 move_group, rviz, point_cloud_filters, update_planning_scene,
-                capture_point_clouds, fuse_point_clouds, reconstruct_surface, mesh_to_sdf,
+                capture_point_clouds, fuse_point_clouds, surface_reconstruction, mesh_segmentation,
                 pcd_to_moveit_octomap, orchestrator),
         )),
         gazebo,

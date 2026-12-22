@@ -2,7 +2,7 @@
 <package format="3">
   <name>preentend_perception</name>
   <version>0.0.0</version>
-  <description>Point cloud perception and robot self-filtering for Preentend.</description>
+  <description>Cloud filtering, capture, fusion, surface reconstruction, mesh segmentation and planning-scene services for Preentend.</description>
   <maintainer email="mazhugich.labs@gmail.com">mazhugich</maintainer>
   <license>BSD-3-Clause</license>
 
@@ -43,7 +43,6 @@
   <exec_depend>xacro</exec_depend>
 
   <test_depend>ament_cmake_pytest</test_depend>
-  <test_depend>rclpy</test_depend>
   <test_depend>sensor_msgs_py</test_depend>
   <test_depend>std_msgs</test_depend>
   <test_depend>python3-pytest</test_depend>

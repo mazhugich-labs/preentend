@@ -1,4 +1,4 @@
-"""Convert a scan's mesh.ply into an OpenVDB signed distance field."""
+"""Split the reconstructed exterior mesh into the two robots' working halves."""
 
 import os
 
@@ -13,14 +13,14 @@ def generate_launch_description():
     share = get_package_share_directory("preentend_perception")
     return LaunchDescription([
         DeclareLaunchArgument(
-            "sdf_config",
-            default_value=os.path.join(share, "config", "mesh_to_sdf.yaml"),
-            description="Mesh-to-SDF storage folder, voxel size, and narrow-band widths",
+            "mesh_segmentation_config",
+            default_value=os.path.join(share, "config", "mesh_segmentation.yaml"),
+            description="Mesh storage, up direction, and robot side assignment",
         ),
         Node(
             package="preentend_perception",
-            executable="mesh_to_sdf_service",
+            executable="mesh_segmentation_service",
             output="screen",
-            parameters=[LaunchConfiguration("sdf_config")],
+            parameters=[LaunchConfiguration("mesh_segmentation_config")],
         ),
     ])

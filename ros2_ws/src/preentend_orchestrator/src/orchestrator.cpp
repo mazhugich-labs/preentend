@@ -47,7 +47,7 @@ public:
       {"apply_configs", "/apply_collision_configs_server"},
       {"undo_configs", "/undo_collision_configs_server"},
       {"capture", "/capture_point_clouds"}, {"fuse", "/fuse_point_clouds"},
-      {"reconstruct", "/reconstruct_surface"}, {"mesh_to_sdf", "/mesh_to_sdf"},
+      {"surface_reconstruction", "/surface_reconstruction"},
       {"add_octomap", "/pcd_to_moveit_octomap/add"},
       {"remove_octomap", "/pcd_to_moveit_octomap/remove"}, {"move_action", "/move_action"}})
       endpoints_[pair.first] = setting<std::string>("endpoints." + pair.first, pair.second);

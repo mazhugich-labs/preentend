@@ -7,20 +7,12 @@ Computer Aided Geometric Design 77 (2020), 101831, Sections 4–5 and Algorithm 
 It is an independent, experimental implementation, not the authors' source code
 or a claim to reproduce their published benchmarks.
 
-Select it using the provided configuration:
-
-```bash
-ros2 launch preentend_perception reconstruct_surface_service.launch.py \
-  reconstruction_config:=$(ros2 pkg prefix --share preentend_perception)/config/reconstruct_surface_cooperative_evolutions.yaml
-# Or pass the same reconstruction_config argument to preentend_bringup.
-ros2 service call /reconstruct_surface preentend_perception/srv/ReconstructSurface \
-  "{job_id: job_1, scan_id: scan_1}"
-```
-
-The service still reads `job_1/scan_1/fused.pcd` and atomically writes
-`job_1/scan_1/mesh.ply` under `jobs_folder`. The default bringup configuration
-continues to select Alpha Wrapping. Change `algorithm_plugin` or select this
-configuration and restart reconstruction to switch algorithms.
+This implementation is retained as a reconstruction library backend. The
+production `surface_reconstruction_service` uses morphological shrink wrap;
+it does not expose a separate endpoint or YAML for this experimental backend.
+Use the exported C++ backend interface to experiment, or run its direct
+algorithm tests through the non-installed `algorithm_probe` test executable.
+See the [package README](../README.md) for the production pipeline.
 
 ## Method and numerical choices
 

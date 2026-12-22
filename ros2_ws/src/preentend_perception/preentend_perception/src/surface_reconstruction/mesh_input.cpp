@@ -1,4 +1,4 @@
-#include "mesh_input.hpp"
+#include "signed_distance.hpp"
 
 #include <cmath>
 #include <fstream>
@@ -12,7 +12,7 @@
 #include <CGAL/boost/graph/helpers.h>
 #include <CGAL/boost/graph/iterator.h>
 
-namespace preentend_perception::mesh_to_sdf
+namespace preentend_perception::signed_distance
 {
 MeshInput read_mesh(const std::filesystem::path &path)
 {
@@ -67,4 +67,4 @@ MeshInput read_mesh(const std::filesystem::path &path)
   }
   return result;
 }
-}  // namespace preentend_perception::mesh_to_sdf
+}  // namespace preentend_perception::signed_distance

@@ -1,0 +1,35 @@
+surface_reconstruction_service:
+  ros__parameters:
+    # This file is self-contained; no standalone service configs are loaded.
+    # Processing settings are startup-only. Edit this file and restart the node.
+    jobs_folder: /home/ros2_ws/jobs
+    # Standard reconstructed scan mesh consumed by the behavior tree.
+    output_filename: mesh.ply
+    morphological:
+      voxel_size: 0.05
+      grid_resolution: 96
+      topological_sphere_level: 16
+      winding_threshold: 0.5
+      winding_opening_angle: 0.25
+      require_genus_zero: true
+      projection_iterations: 5
+      projection_relaxation: 0.5
+      smoothing_relaxation: 0.2
+      projection_step_limit: 1.0
+      remeshing_iterations: 0
+      target_edge_length: 0.0
+      max_grid_voxels: 16777216
+      max_vertices: 250000
+    sdf:
+      voxel_size: 0.05
+      exterior_band_width: 3.0
+      interior_band_width: 3.0
+    smoothing:
+      # mean_curvature | laplacian | gaussian
+      algorithm: mean_curvature
+      iterations: 5
+      kernel_width: 1
+    meshing:
+      isovalue: 0.0
+      adaptivity: 0.0
+    max_active_voxels: 20000000

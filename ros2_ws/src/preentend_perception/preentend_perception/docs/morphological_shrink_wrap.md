@@ -14,28 +14,16 @@ double wrapping and fluid-volume extraction are not implemented.
 
 ## Use
 
-After rebuilding and sourcing the workspace, select the supplied configuration:
+This backend is the first stage of `surface_reconstruction_service`. Launch the
+single node with `surface_reconstruction_service.launch.py` and configure
+`surface_reconstruction_config:=/path/to/surface_reconstruction.yaml`.
+The same argument is accepted by bringup. Requests use `/surface_reconstruction`
+and `preentend_perception/srv/SurfaceReconstruction` with `job_id` and `scan_id`.
 
-```bash
-ros2 launch preentend_perception reconstruct_surface_service.launch.py \
-  reconstruction_config:=$(ros2 pkg prefix --share preentend_perception)/config/reconstruct_surface_morphological_shrink_wrap.yaml
-```
-
-For bringup, pass the same `reconstruction_config` argument to
-`preentend_bringup preentend.launch.py`. Run only one reconstruction server at
-a time on the same endpoint. The bundled config uses `/home/ros2_ws/jobs`;
-set `jobs_folder` to match capture and fusion. All plugin parameters are startup
-parameters; restart the reconstruction node after editing them.
-
-```bash
-ros2 service call /reconstruct_surface preentend_perception/srv/ReconstructSurface \
-  "{job_id: job_1, scan_id: scan_1}"
-```
-
-The existing service reads `fused.pcd` and atomically writes `mesh.ply` in
-`<jobs_folder>/<job_id>/<scan_id>/`. Its interface and failure behavior are
-unchanged. No additional service or intermediate file is required. The closed
-output can subsequently be passed to `/mesh_to_sdf`.
+The node reads `fused.pcd`, runs this backend, then performs SDF conversion,
+curvature smoothing and mesh extraction before atomically publishing `mesh.ply`.
+Its intermediate morphology mesh is private. All `morphological.*` settings are
+startup-only. See the [package README](../README.md) for the full pipeline.
 
 ## Paper steps and implementation
 
@@ -102,7 +90,7 @@ frame comment is preserved by the existing reconstruction service.
 
 ## Parameters
 
-All names below have the `algorithm.` prefix. Lengths are metres unless noted.
+In the production node all names below have the `morphological.` prefix. Lengths are metres unless noted.
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |

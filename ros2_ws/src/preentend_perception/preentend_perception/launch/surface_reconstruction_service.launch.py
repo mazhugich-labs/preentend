@@ -1,4 +1,4 @@
-"""Reconstruct mesh.ply from fused.pcd using the selected algorithm plugin."""
+"""Run the complete point-cloud-to-mesh pipeline in one independent process."""
 
 import os
 
@@ -13,13 +13,14 @@ def generate_launch_description():
     share = get_package_share_directory("preentend_perception")
     return LaunchDescription([
         DeclareLaunchArgument(
-            "reconstruction_config",
-            default_value=os.path.join(share, "config", "reconstruct_surface.yaml"),
+            "surface_reconstruction_config",
+            default_value=os.path.join(share, "config", "surface_reconstruction.yaml"),
+            description="Independent morphology, SDF, smoothing, meshing, and storage settings",
         ),
         Node(
             package="preentend_perception",
-            executable="reconstruct_surface_service",
+            executable="surface_reconstruction_service",
             output="screen",
-            parameters=[LaunchConfiguration("reconstruction_config")],
+            parameters=[LaunchConfiguration("surface_reconstruction_config")],
         ),
     ])

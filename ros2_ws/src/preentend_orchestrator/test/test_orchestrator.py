@@ -1,4 +1,5 @@
 """Real BT executor against controllable ROS service and MoveGroup servers."""
+import math
 import os
 from pathlib import Path
 import signal
@@ -8,6 +9,7 @@ import time
 
 import pytest
 import rclpy
+import yaml
 from ament_index_python.packages import get_package_prefix
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
@@ -16,8 +18,8 @@ from rclpy.qos import QoSProfile, DurabilityPolicy
 from moveit_msgs.action import MoveGroup
 from std_srvs.srv import Trigger
 from preentend_perception.srv import (
-    CollisionConfigs, CapturePointClouds, FusePointClouds, ReconstructSurface,
-    MeshToSdf, AddPcdToMoveitOctomap, RemovePcdFromMoveitOctomap,
+    CollisionConfigs, CapturePointClouds, FusePointClouds, SurfaceReconstruction,
+    AddPcdToMoveitOctomap, RemovePcdFromMoveitOctomap,
 )
 from preentend_orchestrator.srv import StartScan
 from preentend_orchestrator.msg import OrchestratorStatus
@@ -53,7 +55,7 @@ class Harness:
         for key, interface in (
             ('apply_configs', CollisionConfigs), ('undo_configs', CollisionConfigs),
             ('capture', CapturePointClouds), ('fuse', FusePointClouds),
-            ('reconstruct', ReconstructSurface), ('mesh_to_sdf', MeshToSdf),
+            ('surface_reconstruction', SurfaceReconstruction),
             ('add_octomap', AddPcdToMoveitOctomap), ('remove_octomap', RemovePcdFromMoveitOctomap),
         ):
             def callback(request, response, key=key):
@@ -121,8 +123,8 @@ class Harness:
         self.thread.start()
         binary = Path(get_package_prefix('preentend_orchestrator'))/'lib/preentend_orchestrator/orchestrator'
         args = [str(binary), '--ros-args', '-r', '__ns:='+self.prefix]
-        endpoints = ('apply_configs', 'undo_configs', 'capture', 'fuse', 'reconstruct',
-                     'mesh_to_sdf', 'add_octomap', 'remove_octomap', 'move_action')
+        endpoints = ('apply_configs', 'undo_configs', 'capture', 'fuse',
+                     'surface_reconstruction', 'add_octomap', 'remove_octomap', 'move_action')
         for name in endpoints:
             args += ['-p', f'endpoints.{name}:={self.prefix}/{name}']
         for name, value in params.items():
@@ -149,7 +151,10 @@ class Harness:
         return future.result()
 
     def state(self, name):
-        return wait(lambda: self.status if self.status and self.status.state == name else None)
+        try:
+            return wait(lambda: self.status if self.status and self.status.state == name else None)
+        except AssertionError as error:
+            raise AssertionError(f'{error}; current status: {self.status}; events: {self.events}') from error
 
     def seen(self, name):
         wait(lambda: name in self.events)
@@ -193,7 +198,7 @@ def harness(tmp_path):
 def test_pipeline_parallel_branches_srdf_goals_ids_and_reset(harness):
     h = harness()
     home, fuse = h.block('home'), h.block('fuse')
-    add, reconstruct = h.block('add_octomap'), h.block('reconstruct')
+    add, reconstruct = h.block('add_octomap'), h.block('surface_reconstruction')
     assert h.call('start').status
     assert not h.call('start').status
     h.seen('home_start')
@@ -205,7 +210,7 @@ def test_pipeline_parallel_branches_srdf_goals_ids_and_reset(harness):
     assert 'add_octomap_start' not in h.events  # Barrier also waits for fusion.
     fuse.set()
     h.seen('add_octomap_start')
-    h.seen('reconstruct_start')
+    h.seen('surface_reconstruction_start')
     add.set()
     reconstruct.set()
     h.state('completed')
@@ -220,6 +225,9 @@ def test_pipeline_parallel_branches_srdf_goals_ids_and_reset(harness):
         assert goal.request.max_velocity_scaling_factor == .2
         if i < 4:
             assert h.events.index(f'viewpoint{i+1}_end') < h.events.index(f'capture_{i+1}_start')
+    mesh_requests = [r for key, r in h.requests if key == 'surface_reconstruction']
+    assert len(mesh_requests) == 1
+    assert mesh_requests[0].job_id == 'job_1' and mesh_requests[0].scan_id == 'scan_1'
     captures = [r for key, r in h.requests if key == 'capture']
     assert [r.capture_id for r in captures] == ['1', '2', '3', '4']
     assert all(r.job_id == 'job_1' and r.scan_id == 'scan_1' for r in captures)
@@ -294,10 +302,10 @@ def test_reset_during_capture_drains_it_before_cleanup_and_never_resumes_scan(ha
 def test_reset_during_final_parallel_services_waits_for_late_add(harness):
     h = harness()
     add = h.block('add_octomap')
-    reconstruct = h.block('reconstruct')
+    reconstruct = h.block('surface_reconstruction')
     h.call('start')
     h.seen('add_octomap_start')
-    h.seen('reconstruct_start')
+    h.seen('surface_reconstruction_start')
     h.call('reset')
     add.set()
     h.seen('add_octomap_end')
@@ -305,6 +313,7 @@ def test_reset_during_final_parallel_services_waits_for_late_add(harness):
     reconstruct.set()
     h.state('idle')
     assert h.events.index('add_octomap_end') < h.events.index('remove_octomap_start')
+    assert h.events.index('surface_reconstruction_end') < h.events.index('remove_octomap_start')
 
 
 def test_stop_in_parallel_home_branch_keeps_completed_fusion(harness):
@@ -338,7 +347,7 @@ def test_service_timeout_cancels_parallel_motion_and_blocks_unsafe_reset(harness
     assert not h.call('reset').success
 
 
-@pytest.mark.parametrize('failure', ['apply_configs', 'capture_2', 'viewpoint3', 'reconstruct'])
+@pytest.mark.parametrize('failure', ['apply_configs', 'capture_2', 'viewpoint3', 'surface_reconstruction'])
 def test_failures_block_new_work_until_reset(harness, failure):
     h = harness()
     h.failures.add(failure)
@@ -488,3 +497,85 @@ def test_invalid_job_scan_rejected_without_side_effects(harness, job, scan):
     assert not future.result().status
     assert not h.events
     h.state('idle')
+
+
+def test_stop_during_surface_reconstruction_retains_result_until_resume(harness):
+    h = harness()
+    release = h.block('surface_reconstruction')
+    h.call('start')
+    h.seen('surface_reconstruction_start')
+    assert h.status.state != 'completed'
+    assert h.call('stop').success
+    h.state('pausing')
+    assert not h.call('resume').success
+    release.set()
+    h.state('paused')
+    assert h.status.state != 'completed'
+    assert h.call('resume').success
+    h.state('completed')
+    assert h.events.count('surface_reconstruction_start') == 1
+    assert h.events.count('home_start') == 1
+    assert all(h.events.count(f'capture_{i}_start') == 1 for i in range(1, 5))
+
+
+def test_tree_runs_real_surface_reconstruction_to_completion(harness, tmp_path):
+    jobs = tmp_path / 'jobs'
+    directory = jobs / 'job_1' / 'scan_1'
+    directory.mkdir(parents=True)
+    # Other scan leaves are controlled peers; the combined processing node is real.
+    count = 200
+    samples = []
+    for i in range(count):
+        z = 1. - 2. * (i + .5) / count
+        angle = i * math.pi * (3. - math.sqrt(5.))
+        radius = math.sqrt(1. - z*z)
+        samples.append((radius * math.cos(angle), radius * math.sin(angle), z))
+    pcd = ('# frame_id: base_link\nVERSION 0.7\nFIELDS x y z\nSIZE 4 4 4\n'
+           'TYPE F F F\nCOUNT 1 1 1\n' + f'WIDTH {count}\nHEIGHT 1\nPOINTS {count}\nDATA ascii\n' +
+           ''.join(f'{x} {y} {z}\n' for x, y, z in samples))
+    (directory / 'fused.pcd').write_text(pcd)
+    prefix = f'/bt_point_cloud_pipeline_{os.getpid()}'
+    h = harness(**{'endpoints.surface_reconstruction': prefix + '/surface_reconstruction'})
+    parameters = {'jobs_folder': str(jobs), 'output_filename': 'mesh.ply',
+                  'morphological.voxel_size': .1, 'morphological.topological_sphere_level': 5,
+                  'morphological.projection_iterations': 3, 'sdf.voxel_size': .1,
+                  'smoothing.iterations': 3}
+    config = tmp_path / 'surface_reconstruction.yaml'
+    config.write_text(yaml.safe_dump({'/**': {'ros__parameters': parameters}}))
+    binary = Path(get_package_prefix('preentend_perception')) / 'lib/preentend_perception/surface_reconstruction_service'
+    with (tmp_path / 'surface_reconstruction.log').open('w+') as log:
+        process = subprocess.Popen([str(binary), '--ros-args', '--params-file', str(config),
+                                    '-r', '__ns:=' + prefix], stdout=log, stderr=subprocess.STDOUT)
+        try:
+            client = h.node.create_client(SurfaceReconstruction, prefix + '/surface_reconstruction')
+            assert client.wait_for_service(timeout_sec=10)
+            assert h.call('start').status
+            h.state('completed')
+            assert h.status.message == 'Scan complete: OctoMap applied and mesh reconstructed'
+            # Scan completion requires the processed mesh to be fully written.
+            with (directory / 'mesh.ply').open('rb') as mesh:
+                header = []
+                while True:
+                    line = mesh.readline().decode('ascii').strip()
+                    assert line, 'Incomplete processed mesh header'
+                    header.append(line)
+                    if line == 'end_header':
+                        break
+                assert header[:2] == ['ply', 'format binary_little_endian 1.0']
+                assert 'comment frame_id: base_link' in header
+                assert 'comment source_cloud: job_1/scan_1/fused' in header
+                vertices = int(next(line.split()[-1] for line in header if line.startswith('element vertex ')))
+                triangles = int(next(line.split()[-1] for line in header if line.startswith('element face ')))
+                assert vertices > 20 and triangles > 20
+                assert len(mesh.read()) == vertices * 24 + triangles * 13
+            assert not any(key == 'surface_reconstruction' for key, _ in h.requests)
+            assert not list(directory.glob('.surface-reconstruction-*'))
+        finally:
+            process.send_signal(signal.SIGINT)
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+            log.seek(0)
+            assert process.returncode == 0, log.read()
