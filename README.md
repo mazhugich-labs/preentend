@@ -45,74 +45,221 @@ source source.sh
 
 Source the ROS and workspace setup files in each new container shell. From the repository root, run `source scripts/setup_env.sh` and `bash scripts/compose_down.sh` to stop the container.
 
-## Example usage
+## Quick reference
 
-Run these commands in a sourced container shell:
-
-```sh
-# View the description and select a robot model.
-ros2 launch preentend_description _preentend_description.launch.py
-```
-
-https://github.com/user-attachments/assets/95a4e74f-8a9e-47c8-92a5-244c3c14af5b
-
-```sh
-# Run Gazebo, MoveIt, and RViz together.
-ros2 launch preentend_bringup preentend_moveit_gazebo.launch.py
-```
-
-https://github.com/user-attachments/assets/31ae3f52-45ab-42b3-96b8-aee3a7ff0b26
-
-Choose another model or adjust separation through launch arguments, for example:
-
-```sh
-ros2 launch preentend_bringup preentend_moveit_gazebo.launch.py \
-  robot_model:=m20_25_18d separation:=3.2
-```
-
-Edit `ros2_ws/src/preentend_bringup/config/config.yaml` or pass `config_file:=<path>` to adjust the system configuration. Use `--show-args` with a launch command to see its options. MoveIt generates a collision matrix for each family, model, and separation on first launch and reuses the file if it exists. Remove the file to regenerate it after changing robot geometry or planning groups.
-
-The standalone MoveIt launch takes its robot-specific paths as arguments. For the included description, run:
-
-```sh
-description_share="$(ros2 pkg prefix --share preentend_description)"
-ros2 launch preentend_moveit_config standalone.launch.py \
-  description_file:="${description_share}/urdf/preentend.urdf.xacro" \
-  srdf_file:="${description_share}/srdf/preentend.srdf.xacro" \
-  groups_file:="${description_share}/srdf/_common.srdf.xacro" \
-  collision_matrices_dir:="${description_share}/srdf/collision_matrices"
-```
-
-The matrix output directory must match the location included by the supplied SRDF xacro. The standalone generator accepts the same paths through `--robot-description`, `--groups-file`, and `--output-dir`.
-
-Spawn car alongside MoveIt Gazebo launch script.
-
-```sh
-ros2 launch gazebo_cars spawn_car.launch.py
-```
-
-https://github.com/user-attachments/assets/8a0d0032-1cf5-4a1b-b658-e0b456bbbb14
-
-Use `--car <model>` with launch command to specify car model.
-
-## TODO
-
-- [x] Add RGB-D camera support.
-- [x] Add variety of car models.
-- [ ] Add washing bay geometry.
-
-### Fused camera point cloud
-
-With MoveIt Gazebo running, start the perception node in another terminal:
+Run commands below in a sourced container shell. Bringup starts Gazebo,
+ros2_control, MoveIt, RViz, perception services, the behavior-tree orchestrator,
+and the car control panel:
 
 ```bash
-ros2 launch preentend_perception point_cloud_fusion.launch.py
+ros2 launch preentend_bringup preentend.launch.py
+
+# Without desktop windows; Gazebo still renders the depth cameras.
+ros2 launch preentend_bringup preentend.launch.py rviz:=false control_panel:=false
+
+# Enable Gazebo's GUI (the default is headless).
+ros2 launch preentend_bringup preentend.launch.py gz_args:="-r -v 3"
+
+# List all launch arguments.
+ros2 launch preentend_bringup preentend.launch.py --show-args
 ```
 
-It combines the two MoveIt filtered camera clouds and publishes
-`/perception/fused_points` in `base_link`. Both clouds must arrive within
-`sync_slop` seconds (default `0.2`), and transforms must be available at their
-capture times. Set `target_frame`, `sync_slop`, or `use_sim_time` as launch
-arguments to change those defaults.
-The fused cloud is downsampled to one point per voxel; set `voxel_size` to
-change the default edge length of 0.05 meters.
+### Scan workflow and controls
+
+In the panel, choose a car, press **Spawn**, enter the job/scan IDs, and press
+**Start**. Only one car can be spawned at a time. The scan runs:
+
+1. Apply `scan_config` collision boundaries.
+2. Move the combined robot group through SRDF states `viewpoint1`–`viewpoint4`,
+   capturing both cameras after each successful motion.
+3. Run these branches concurrently: return `home` and undo `scan_config`; fuse
+   the captured clouds.
+4. After both branches finish, run OctoMap loading and complete surface
+   reconstruction concurrently. Report completion after both succeed.
+
+Reconstruction runs **morphological shrink wrap → SDF conversion → curvature
+smoothing → mesh extraction** in one node. Mesh segmentation is available as
+an explicit service call after reconstruction; it is not yet a tree stage.
+The current workflow finishes with scan artifacts and a planning-scene OctoMap;
+trajectory generation and washing execution are still to be implemented.
+
+**Stop** cancels active MoveGroup motion and waits for started service calls to
+finish. **Resume** replans the interrupted target from the current robot state
+and retains completed work. **Reset** drains active operations, removes the
+OctoMap, and undoes any outstanding `scan_config`; it preserves files and the
+spawned car. Use a fresh scan ID for each new run because captures do not
+overwrite existing files. The panel prepares a new scan ID after Reset.
+
+The same controls are available without the panel:
+
+```bash
+ros2 service call /orchestrator/cars/list preentend_orchestrator/srv/ListCars '{}'
+ros2 service call /orchestrator/cars/spawn preentend_orchestrator/srv/SpawnCar \
+  "{car: car_008}"
+ros2 service call /orchestrator/start preentend_orchestrator/srv/StartScan \
+  "{job_id: job_1, scan_id: scan_001}"
+ros2 service call /orchestrator/stop std_srvs/srv/Trigger '{}'
+ros2 service call /orchestrator/resume std_srvs/srv/Trigger '{}'
+ros2 service call /orchestrator/reset std_srvs/srv/Trigger '{}'
+ros2 service call /orchestrator/cars/delete std_srvs/srv/Trigger '{}'
+
+# Commands acknowledge acceptance; this topic reports progress and completion.
+ros2 topic echo /orchestrator/status
+```
+
+Car changes are allowed when the workflow is inactive. See the
+[orchestrator guide](ros2_ws/src/orchestrator/preentend_orchestrator/README.md)
+for cancellation, timeout handling, custom trees, and command responses.
+
+### Perception services
+
+Bringup starts all of these servers. The types below belong to
+`preentend_perception/srv/`. Use individual calls when the orchestrator is
+inactive, so manual processing and scene edits do not race the scan workflow.
+
+| Endpoint | Service type | Request | Result |
+| --- | --- | --- | --- |
+| `/capture_point_clouds` | `CapturePointClouds` | `job_id`, `scan_id`, `capture_id` | Two fresh clouds transformed into the target frame; `cloud_ids` |
+| `/fuse_point_clouds` | `FusePointClouds` | `job_id`, `scan_id` | Downsampled `fused.pcd`; `cloud_id` |
+| `/surface_reconstruction` | `SurfaceReconstruction` | `job_id`, `scan_id` | Complete reconstruction pipeline; `mesh_id` |
+| `/mesh_segmentation` | `MeshSegmentation` | `job_id`, `scan_id` | Two longitudinal exterior halves; `mesh_ids` |
+| `/pcd_to_moveit_octomap/add` | `AddPcdToMoveitOctomap` | `job_id`, `scan_id` | Load `fused.pcd` into MoveIt's world OctoMap |
+| `/pcd_to_moveit_octomap/remove` | `RemovePcdFromMoveitOctomap` | Empty | Clear the world OctoMap and unlock the next add |
+| `/apply_collision_configs_server` | `CollisionConfigs` | `config_names` array | Add the named collision configurations |
+| `/undo_collision_configs_server` | `CollisionConfigs` | `config_names` array | Remove the named collision configurations |
+
+File-processing and OctoMap services return `status` and `message` plus any
+output IDs. Collision-config services return `success` and `message`. File IDs
+are relative to `jobs_folder`, omit the extension, and list robot 1 before
+robot 2 when returning a pair.
+
+```bash
+# Capture one fresh pair after positioning the robots. Repeat at other viewpoints
+# with distinct capture IDs before fusion to build a complete scan.
+ros2 service call /capture_point_clouds preentend_perception/srv/CapturePointClouds \
+  "{job_id: job_1, scan_id: scan_manual, capture_id: capture_1}"
+ros2 service call /fuse_point_clouds preentend_perception/srv/FusePointClouds \
+  "{job_id: job_1, scan_id: scan_manual}"
+ros2 service call /surface_reconstruction preentend_perception/srv/SurfaceReconstruction \
+  "{job_id: job_1, scan_id: scan_manual}"
+ros2 service call /mesh_segmentation preentend_perception/srv/MeshSegmentation \
+  "{job_id: job_1, scan_id: scan_manual}"
+
+ros2 service call /pcd_to_moveit_octomap/add \
+  preentend_perception/srv/AddPcdToMoveitOctomap \
+  "{job_id: job_1, scan_id: scan_manual}"
+ros2 service call /pcd_to_moveit_octomap/remove \
+  preentend_perception/srv/RemovePcdFromMoveitOctomap '{}'
+
+ros2 service call /apply_collision_configs_server \
+  preentend_perception/srv/CollisionConfigs "{config_names: [scan_config]}"
+ros2 service call /undo_collision_configs_server \
+  preentend_perception/srv/CollisionConfigs "{config_names: [scan_config]}"
+```
+
+Another OctoMap add is rejected until removal succeeds. Collision configurations
+can contain several finite rectangular planes; applying or undoing a name
+updates the whole configuration.
+
+Segmentation estimates the longitudinal direction using surface-area-weighted
+PCA in the ground plane, then cuts halfway between the lateral bounds. It
+handles a translated or slightly rotated car. By default, robot 1 receives
+the +Y-facing half and robot 2 the opposite half. Crossing triangles are
+clipped, leaving an open seam without caps. The input should contain only the
+car; ambiguous longitudinal directions are rejected.
+
+### Files and topics
+
+The bundled storage root is `/home/ros2_ws/jobs` (`ros2_ws/jobs` on the host).
+Keep `jobs_folder` consistent across perception configs. For each scan:
+
+```text
+<jobs_folder>/<job_id>/<scan_id>/
+├── <capture_id>_robot_1.pcd
+├── <capture_id>_robot_2.pcd
+├── fused.pcd
+├── mesh.ply
+├── robot_1_mesh.ply       # After an explicit segmentation call
+└── robot_2_mesh.ply
+```
+
+The reconstruction node removes its intermediate SDFs and meshes after the
+request. The final mesh retains the input coordinate frame; reconstruction
+and segmentation do not apply TF transforms.
+
+| Topic | Contents |
+| --- | --- |
+| `/camera/robot_N/depth/points` | Raw camera cloud, `N = 1, 2` |
+| `/camera/robot_N/depth/points/box_filtered` | Points inside the shared containment box |
+| `/camera/robot_N/depth/points/self_filtered` | Robot-filtered clouds used for capture |
+| `/perception/box_edges` | Shared containment-box edges for RViz |
+| `/orchestrator/status` | Workflow state, active tasks, and enabled controls |
+
+### Configuration
+
+Bringup accepts the following config overrides:
+
+| Launch argument | Config file | Main settings |
+| --- | --- | --- |
+| `capture_config` | [capture_point_clouds.yaml](ros2_ws/src/perception/preentend_perception/config/capture_point_clouds.yaml) | Jobs folder, topics, target frame, timeouts |
+| `fuse_config` | [fuse_point_clouds.yaml](ros2_ws/src/perception/preentend_perception/config/fuse_point_clouds.yaml) | Jobs folder, voxel leaf size (bundled `0.025` m) |
+| `surface_reconstruction_config` | [surface_reconstruction.yaml](ros2_ws/src/perception/preentend_perception/config/surface_reconstruction.yaml) | Morphology, SDF, smoothing, meshing, storage |
+| `mesh_segmentation_config` | [mesh_segmentation.yaml](ros2_ws/src/perception/preentend_perception/config/mesh_segmentation.yaml) | Input mesh, up direction, robot side assignment |
+| `pcd_octomap_config` | [pcd_to_moveit_octomap.yaml](ros2_ws/src/perception/preentend_perception/config/pcd_to_moveit_octomap.yaml) | Jobs folder, frame fallback, OctoMap resolution |
+| `orchestrator_config` | [orchestrator.yaml](ros2_ws/src/orchestrator/preentend_orchestrator/config/orchestrator.yaml) | Endpoints, planning group, motion settings, deadlines |
+| `cars_config` | [cars.yaml](ros2_ws/src/orchestrator/preentend_orchestrator/config/cars.yaml) | Gazebo world, car pose, entity name |
+
+```bash
+ros2 launch preentend_bringup preentend.launch.py \
+  mesh_segmentation_config:=/absolute/path/to/mesh_segmentation.yaml
+
+# Accepted live updates affect the next fusion request.
+ros2 param set /fuse_point_clouds_service leaf_size 0.02
+```
+
+Reconstruction and segmentation settings are startup-only; edit their config
+and restart the node. Choose reconstruction smoothing from `mean_curvature`,
+`laplacian`, and `gaussian`. Named collision shapes live in
+[collision_configs.yaml](ros2_ws/src/perception/preentend_perception/config/collision_configs.yaml).
+See the [perception guide](ros2_ws/src/perception/preentend_perception/README.md)
+and [bringup guide](ros2_ws/src/preentend_bringup/README.md) for detailed behavior
+and standalone launches.
+
+## TODO: trajectory planning and execution
+
+- [ ] Integrate mesh segmentation into the behavior tree after reconstruction.
+- [ ] Save the separating plane, car axes, bounds, and frame as structured scan
+  metadata for consistent planning, mirroring, and scene updates.
+- [ ] Add a finite separating wall aligned with that plane to the planning
+  scene, sized for the car and working envelope; remove it during Reset.
+- [ ] Define expandable planning services/actions and saved artifacts for
+  atomic tasks: **plan → smooth → solve IK → optimize/time-parameterize →
+  validate → execute**, with clear inputs, results, and failure handling.
+- [ ] Generate surface-coverage paths on robot 1's assigned half using normals,
+  configurable tool standoff, spray angle, pass spacing/overlap, and coverage
+  masks; include approach, departure, and transitions between passes.
+- [ ] Smooth paths while preserving coverage, standoff, and tool orientation;
+  check them against the original surface after smoothing.
+- [ ] Mirror Cartesian paths across the inferred separating plane for robot 2.
+  Construct valid tool rotations after reflection, and check mirrored targets
+  against the second half's actual geometry for asymmetric cars.
+- [ ] Solve each robot's targets with the configured BioIK plugin, including
+  its linear axis. Seed from previous solutions to preserve continuity;
+  report unreachable poses and support replanning instead of skipping them.
+- [ ] Optimize joint motion and assign timing within joint, velocity, and
+  acceleration limits while maintaining the required tool travel speed.
+- [ ] Validate the complete paired trajectories for self, car, bay, divider,
+  and inter-robot collisions, including motion between waypoints and timing
+  differences. Verify clearance with the current planning scene.
+- [ ] Execute through MoveIt/ros2_control with feedback, synchronized robot
+  timing where needed, cancellation, and recovery. Resume from the actual
+  stopped state and track completed coverage to avoid restarting whole passes.
+- [ ] Add configurable operation recipes: quick water rinse, thorough rinse,
+  foam, dwell, rinse, air drying, and wax. Each operation should select its
+  tool settings, speed, standoff, overlap, and number of passes; reuse paths
+  only when their geometry and constraints remain valid.
+- [ ] Add tool on/off control and ensure Stop, failure, and Reset turn off
+  active tools while preserving enough state for recovery.
+- [ ] Visualize paths, normals, the divider, reachability, and coverage in
+  RViz. Test the full pipeline on several car models, small rotations, and
+  offsets, including unreachable regions and interrupted execution.
