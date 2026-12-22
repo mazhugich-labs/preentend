@@ -16,7 +16,7 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from sensor_msgs.msg import JointState
 
-from test_orchestrator import harness, wait  # noqa: F401
+from ros2_ws.src.orchestrator.preentend_orchestrator.test.test_orchestrator import harness, wait  # noqa: F401
 
 
 def test_real_moveit_cancellation_and_resume_replan_from_current_joint_state(harness, tmp_path):
