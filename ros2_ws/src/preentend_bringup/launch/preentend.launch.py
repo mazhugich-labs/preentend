@@ -192,6 +192,14 @@ def _launch_setup(context):
             "planning_preparation_config": LaunchConfiguration("planning_preparation_config"),
         }.items(),
     )
+    plane_slice_plan_wash = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            os.path.join(planning_share, "launch", "plane_slice_plan_wash_service.launch.py")
+        ),
+        launch_arguments={
+            "plane_slice_plan_wash_config": LaunchConfiguration("plane_slice_plan_wash_config"),
+        }.items(),
+    )
     pcd_to_moveit_octomap = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(perception_share, "launch", "pcd_to_moveit_octomap_service.launch.py")
@@ -247,7 +255,7 @@ def _launch_setup(context):
             on_exit=_start_after_success(
                 move_group, rviz, point_cloud_filters, update_planning_scene,
                 capture_point_clouds, fuse_point_clouds, surface_reconstruction, mesh_segmentation,
-                planning_preparation,
+                planning_preparation, plane_slice_plan_wash,
                 pcd_to_moveit_octomap, orchestrator),
         )),
         gazebo,
@@ -302,6 +310,11 @@ def generate_launch_description():
             "planning_preparation_config",
             default_value=os.path.join(planning_share, "config", "trajectory_planning_preparation.yaml"),
             description="Planning preparation jobs folder, mesh frame, and bounding-box axis settings",
+        ),
+        DeclareLaunchArgument(
+            "plane_slice_plan_wash_config",
+            default_value=os.path.join(planning_share, "config", "plane_slice_plan_wash.yaml"),
+            description="Initial wash paths: offsets, sampling, preparation endpoint and marker settings",
         ),
         DeclareLaunchArgument(
             "pcd_octomap_config",

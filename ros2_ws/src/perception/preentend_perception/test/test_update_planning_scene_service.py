@@ -403,3 +403,63 @@ def test_finite_extent_orientation_and_thickness_in_real_moveit_scene(node, star
             assert call(node, prefix, 'undo', [name]).success
     finally:
         node.destroy_client(validity_client)
+
+
+def test_reference_pose_places_named_templates_without_changing_ids(node, start_server):
+    _, prefix = start_server()
+    scenes = []
+    def apply(request, response):
+        scenes.append(request.scene)
+        response.success = True
+        return response
+    mock = node.create_service(ApplyPlanningScene, f'{prefix}/moveit', apply)
+    client = node.create_client(CollisionConfigs, f'{prefix}/apply')
+    try:
+        assert client.wait_for_service(timeout_sec=10)
+        request = CollisionConfigs.Request(config_names=['walls'], use_reference_pose=True, reference_frame='map',
+                                          use_plane_size=True, plane_length=6.5, plane_width=2.75)
+        request.reference_pose.position.x = 2.
+        request.reference_pose.position.y = -1.
+        request.reference_pose.orientation.z = math.sin(.2)
+        request.reference_pose.orientation.w = math.cos(.2)
+        future = client.call_async(request)
+        rclpy.spin_until_future_complete(node, future, timeout_sec=5)
+        assert future.result().success
+        placed = scenes[-1].world.collision_objects
+        assert all(obj.pose == request.reference_pose and obj.header.frame_id == 'map' for obj in placed)
+        assert placed[0].primitive_poses[0].position.x == 1.
+        assert all(list(obj.primitives[0].dimensions) == [6.5, 2.75, .01] for obj in placed)
+        ids = [obj.id for obj in placed]
+        assert call(node, prefix, 'undo', ['walls']).success
+        assert [obj.id for obj in scenes[-1].world.collision_objects] == ids
+        # Overrides leave stored templates unchanged for subsequent ordinary applies.
+        assert call(node, prefix, 'apply', ['walls']).success
+        assert [list(obj.primitives[0].dimensions) for obj in scenes[-1].world.collision_objects] == [
+            [3., 4., .01], [5., 6., .01]]
+        # A non-unit placement quaternion must be rejected before reaching MoveIt.
+        request.reference_pose.orientation.w = 0.
+        future = client.call_async(request)
+        rclpy.spin_until_future_complete(node, future, timeout_sec=5)
+        assert not future.result().success
+        assert len(scenes) == 3
+    finally:
+        node.destroy_client(client)
+        node.destroy_service(mock)
+
+
+@pytest.mark.parametrize('length,width', [(0., 1.), (-1., 1.), (1., 0.), (1., -1.),
+                                         (float('nan'), 1.), (1., float('inf'))])
+def test_invalid_plane_size_override_is_rejected_before_scene_update(node, start_server, length, width):
+    _, prefix = start_server()
+    client = node.create_client(CollisionConfigs, f'{prefix}/apply')
+    try:
+        assert client.wait_for_service(timeout_sec=10)
+        request = CollisionConfigs.Request(config_names=['walls'], use_plane_size=True,
+                                          plane_length=length, plane_width=width)
+        future = client.call_async(request)
+        rclpy.spin_until_future_complete(node, future, timeout_sec=5)
+        assert future.done()
+        assert not future.result().success
+        assert 'positive and finite' in future.result().message
+    finally:
+        node.destroy_client(client)

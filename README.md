@@ -108,18 +108,21 @@ Only one car can be spawned at a time. The scan runs:
 3. Run these branches concurrently: return `home` and undo `scan_config`; fuse
    the captured clouds.
 4. After both branches finish, run OctoMap loading and complete surface
-   reconstruction concurrently. Report completion after both succeed.
+   reconstruction concurrently.
+5. Start queued plane-slice wash-path production, apply the fitted workspace
+   divider, and report completion when all Cartesian paths are ready.
 
 Reconstruction runs **morphological shrink wrap → SDF conversion → curvature
 smoothing → mesh extraction** in one node. Mesh segmentation is available as
 an explicit service call after reconstruction; it is not yet a tree stage.
-The current workflow finishes with scan artifacts and a planning-scene OctoMap;
-trajectory generation and washing execution are still to be implemented.
+The workflow finishes with scan artifacts, a planning-scene OctoMap and divider,
+and replayable Cartesian wash paths. Joint-motion planning and wash execution
+remain separate stages.
 
 **Stop** cancels active MoveGroup motion and waits for started service calls to
 finish. **Resume** replans the interrupted target from the current robot state
 and retains completed work. **Reset** drains active operations, removes the
-OctoMap, and undoes any outstanding `scan_config`; it preserves files and the
+wash-path queue and its divider, clears the OctoMap, and undoes any outstanding `scan_config`; it preserves files and the
 spawned car. Use a fresh scan ID for each new run because captures do not
 overwrite existing files. The panel prepares a new scan ID after Reset.
 
@@ -219,9 +222,57 @@ the box center along its length/height axes, splitting left/right halves;
 its unit normal points toward robot 1 and satisfies `n.dot(point) + offset = 0`.
 Surface-area-weighted PCA handles yaw and uneven triangulation. No mesh files
 or scene objects are changed. This step is available for explicit calls and
-is not yet part of the behavior tree. See the
+is called by the queued wash planner after reconstruction in the behavior tree. See the
 [planning guide](ros2_ws/src/preentend_planning/README.md) for the response and
 axis/frame conventions.
+
+### Initial surface paths
+
+Bringup starts `/plane_slice_plan_wash` (`preentend_planning/srv/PlaneSlicePlanWash`):
+
+```bash
+ros2 service call /plane_slice_plan_wash preentend_planning/srv/PlaneSlicePlanWash \
+  "{job_id: job_1, scan_id: scan_manual}"
+```
+
+The planner calls preparation and first constructs two position-only boundary paths per robot:
+an offset XZ-plane mesh edge at `Y = ±y_offset`, cropped above `z_offset`, and
+the horizontal XY-plane cut-contour edge at `z_offset`.
+Their endpoints lie at the corresponding `+y_offset` / `-y_offset`. From boundary
+points at bbox X=0, each half supplies a reference geodesic length Li. Both use
+`N=ceil(max(L1,L2)/width_max)` equal gaps, with spacing `Li/N`, producing N−1
+intermediate plane-section paths per robot.
+Each new plane passes through the common endpoints and its geodesic sample.
+Height is measured from the mesh origin (`base_link` for current scans).
+Counts, exact reference spacing, anchors, and plane parameters are returned.
+Paths are published for RViz as one transient-local
+MarkerArray on `/planning/wash_paths`, enabled in the bundled RViz config.
+Configure offsets, sampling, and `width_max` (default 0.3 m) through
+`plane_slice_plan_wash_config`. Both synchronous and queued planning requests
+contain only `job_id` and `scan_id`. See the
+[planning guide](ros2_ws/src/preentend_planning/README.md#initial-wash-surface-paths)
+for geometry conventions. Returned `tool_poses` apply `tool_offset` along
+smoothed, plane-constrained normals. Paths are generated bottom to top (XY
+boundary first, XZ boundary last). Boundary normals stay in their corresponding
+planes and all endpoint normals stay along bbox X (parallel to XY and the
+mid-plane XZ) before applying the offset.
+Tool X follows the TCP path with positive bbox-X
+projection for robot 1 and negative for robot 2; tool +Z points toward the
+surface by default. `point_spacing` limits both surface and TCP sample gaps.
+RViz shows the offset paths, tool frames, and normals. IK, timing, collision
+validation, and execution remain separate tasks.
+
+The behavior tree uses the incremental `/plane_slice_plan_wash/start`, `/read`,
+and `/clear` services after reconstruction. Start returns a `plan_id` (also
+published as `wash_plan_id` on `/orchestrator/status`); each robot can read
+batches using an independent replayable cursor while later pairs are computed.
+Matching paths are computed concurrently and committed together; use
+`robot_id: 3` to read both paths of each pair in one response.
+The planner first applies the fitted finite `workspace_divider` collision
+config, sized to the bbox side plus configurable X/Z padding (0.5 m at each
+X end and 0.5 m above the top by default). Reset cancels production, clears both queues, and removes the divider.
+See the [queue protocol](ros2_ws/src/preentend_planning/README.md#incremental-path-queue)
+for request examples and consumer semantics.
 
 ### Files and topics
 
@@ -248,6 +299,7 @@ and segmentation do not apply TF transforms.
 | `/camera/robot_N/depth/points/box_filtered` | Points inside the shared containment box |
 | `/camera/robot_N/depth/points/self_filtered` | Robot-filtered clouds used for capture |
 | `/perception/box_edges` | Shared containment-box edges for RViz |
+| `/planning/wash_paths` | Boundary/intermediate paths, endpoints, and spacing samples for RViz |
 | `/orchestrator/status` | Workflow state, active tasks, and enabled controls |
 
 ### Configuration
@@ -261,6 +313,7 @@ Bringup accepts the following config overrides:
 | `surface_reconstruction_config` | [surface_reconstruction.yaml](ros2_ws/src/perception/preentend_perception/config/surface_reconstruction.yaml) | Morphology, SDF, smoothing, meshing, storage |
 | `mesh_segmentation_config` | [mesh_segmentation.yaml](ros2_ws/src/perception/preentend_perception/config/mesh_segmentation.yaml) | Input mesh, up direction, robot side assignment |
 | `planning_preparation_config` | [trajectory_planning_preparation.yaml](ros2_ws/src/preentend_planning/config/trajectory_planning_preparation.yaml) | Jobs folder, fallback frame, box up/side directions |
+| `plane_slice_plan_wash_config` | [plane_slice_plan_wash.yaml](ros2_ws/src/preentend_planning/config/plane_slice_plan_wash.yaml) | XZ/XY section offsets, sampling, marker settings |
 | `pcd_octomap_config` | [pcd_to_moveit_octomap.yaml](ros2_ws/src/perception/preentend_perception/config/pcd_to_moveit_octomap.yaml) | Jobs folder, frame fallback, OctoMap resolution |
 | `orchestrator_config` | [orchestrator.yaml](ros2_ws/src/orchestrator/preentend_orchestrator/config/orchestrator.yaml) | Endpoints, planning group, motion settings, deadlines |
 | `cars_config` | [cars.yaml](ros2_ws/src/orchestrator/preentend_orchestrator/config/cars.yaml) | Gazebo world, car pose, entity name |
@@ -285,11 +338,11 @@ and standalone launches.
 
 - [x] Expose the reconstructed mesh's oriented box and longitudinal separating
   plane through a planning-preparation service.
-- [ ] Call planning preparation from the behavior tree after reconstruction.
+- [x] Call planning preparation from the behavior tree through queued wash-path production.
 - [ ] Integrate mesh segmentation into the behavior tree after reconstruction.
 - [ ] Save the separating plane, car axes, bounds, and frame as structured scan
   metadata for consistent planning, mirroring, and scene updates.
-- [ ] Add a finite separating wall aligned with that plane to the planning
+- [x] Add a finite separating wall aligned with that plane to the planning
   scene, sized for the car and working envelope; remove it during Reset.
 - [ ] Define expandable planning services/actions and saved artifacts for
   atomic tasks: **plan → smooth → solve IK → optimize/time-parameterize →

@@ -229,6 +229,27 @@ private:
       return;
     }
 
+    if (operation == CollisionObject::ADD && request.use_reference_pose) {
+      const auto &p = request.reference_pose.position;
+      const auto &q = request.reference_pose.orientation;
+      const double norm = q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w;
+      if (request.reference_frame.empty() ||
+        request.reference_frame.find_first_of(" \t\r\n") != std::string::npos ||
+        !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) ||
+        !std::isfinite(norm) || std::abs(norm - 1.) > 1.e-6)
+      {
+        response.message = "reference_frame and a finite, normalized reference_pose are required";
+        return;
+      }
+    }
+    if (operation == CollisionObject::ADD && request.use_plane_size &&
+      (!std::isfinite(request.plane_length) || request.plane_length <= 0. ||
+      !std::isfinite(request.plane_width) || request.plane_width <= 0.))
+    {
+      response.message = "plane_length and plane_width must be positive and finite";
+      return;
+    }
+
     auto update = std::make_shared<ApplyPlanningScene::Request>();
     update->scene.is_diff = true;
     update->scene.robot_state.is_diff = true;
@@ -236,6 +257,17 @@ private:
       for (const auto &object : configs_.at(name)) {
         if (operation == CollisionObject::ADD) {
           update->scene.world.collision_objects.push_back(object);
+          if (request.use_reference_pose) {
+            auto &placed = update->scene.world.collision_objects.back();
+            placed.header.frame_id = request.reference_frame;
+            placed.pose = request.reference_pose;
+          }
+          if (request.use_plane_size) {
+            for (auto &plane : update->scene.world.collision_objects.back().primitives) {
+              plane.dimensions[shape_msgs::msg::SolidPrimitive::BOX_X] = request.plane_length;
+              plane.dimensions[shape_msgs::msg::SolidPrimitive::BOX_Y] = request.plane_width;
+            }
+          }
         } else {
           CollisionObject removal;
           removal.id = object.id;

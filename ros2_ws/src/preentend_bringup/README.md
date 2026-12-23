@@ -115,7 +115,7 @@ positive-Y side and `robot_2_mesh.ply` on the opposite side and returns their
 relative IDs without extensions. Override storage, input filename, and side/up
 directions with `mesh_segmentation_config:=/path/to/mesh_segmentation.yaml`.
 Segmentation is available for explicit calls; the scan behavior tree still
-finishes after reconstruction and OctoMap loading. See the perception README
+continues with queued wash-path production after reconstruction and OctoMap loading. See the perception README
 for clipping and configuration details.
 
 Bringup starts `prepare_trajectory_planning_service` from `preentend_planning`.
@@ -126,8 +126,29 @@ left/right separating plane directly in the response. It reads `mesh.ply`,
 preserves the source, and does not change the planning scene. Configure its
 jobs folder, frame fallback, and up/side directions through
 `planning_preparation_config:=/path/to/trajectory_planning_preparation.yaml`.
-The scan tree does not yet invoke this step. See the
+The scan tree invokes this step through queued wash-path production after reconstruction. See the
 [planning guide](../preentend_planning/README.md) for geometry conventions.
+
+Bringup also starts `plane_slice_plan_wash_service`, exposing `/plane_slice_plan_wash`
+with `preentend_planning/srv/PlaneSlicePlanWash` (`job_id`, `scan_id`).
+It calls preparation and first constructs two mesh-section boundaries per robot: the offset
+XZ-plane contour at `Y = ±y_offset` above `z_offset`, and the horizontal XY-plane
+contour at `z_offset`. Configure Y/height offsets and sampling
+with `plane_slice_plan_wash_config:=/path/to/plane_slice_plan_wash.yaml`; the
+planner's `width_max` parameter controls coverage spacing (default 0.3 m). The single
+`/planning/wash_paths` MarkerArray topic is enabled in the included RViz config
+as **Wash Surface Paths**. The scan tree starts the incremental queue after reconstruction and waits for production. Reset clears the queue and removes its fitted workspace divider. Joint-motion consumers can fetch paths while slicing continues. `width_max` adds intermediate fan-plane sections: a transverse
+surface geodesic gives each half a length Li; both use
+N=ceil(max(L1,L2)/width_max) equal gaps and N−1 interior paths per half. Each new cutting plane uses the common front/rear endpoints and a
+geodesic sample at distance i*L/N. See the planning guide for counts, metadata,
+height, and plane-section conventions. `tool_offset` supplies normal standoff,
+`point_spacing` bounds surface/TCP sampling gaps, and normal filtering plus an
+adjacent-angle limit smooths tool +Z. Each robot receives paths bottom to top:
+XY boundary first, XZ boundary last. Before standoff, lower-boundary normals
+are projected into bbox XY, upper-boundary normals into bbox XZ, and all path
+endpoint normals along bbox X (parallel to both XY and the mid-plane XZ). Tool X has positive bbox-X projection for
+robot 1 and negative for robot 2. RViz displays the resulting TCP paths and
+sampled tool frames; the response retains the source section points.
 
 Bringup starts `pcd_to_moveit_octomap_service` to load a scan's `fused.pcd` as
 MoveIt's world OctoMap. Call `/pcd_to_moveit_octomap/add` with
@@ -164,3 +185,9 @@ ros2 launch preentend_bringup preentend.launch.py rviz:=false control_panel:=fal
 To enable the Gazebo GUI, pass `gz_args:="-r -v 3"`.
 
 Pass `world:=/absolute/path/to/world.sdf` to select another Gazebo world.
+
+The camera mount is fixed to `eef_link` independently of `eef_tcp`. Editing the tool coordinate convention therefore keeps the physical cameras and existing scan viewpoints aligned.
+
+Corresponding wash paths are computed concurrently and published as atomic pairs.
+The synchronous response is interleaved by pair index; queued reads with
+`robot_id: 3` return both robot paths together, with `max_paths` counting pairs.

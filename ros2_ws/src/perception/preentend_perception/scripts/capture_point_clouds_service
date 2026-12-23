@@ -33,6 +33,8 @@ FIELD_TYPES = {
 
 def transform_and_write(cloud, transform, target_frame, path):
     """Write packed little-endian binary PCD, retaining organization and fields."""
+    if cloud.width * cloud.height == 0:
+        raise ValueError('Cloud is empty (zero points)')
     if not cloud.fields or cloud.point_step <= 0:
         raise ValueError('Cloud has no fields or invalid point_step')
     names, formats, offsets, sizes, types, counts = [], [], [], [], [], []
@@ -98,6 +100,9 @@ def transform_and_write(cloud, transform, target_frame, path):
             for axis, name in enumerate(normals):
                 points[name] = rotated[..., axis]
 
+    if not np.any(np.isfinite(points['x']) & np.isfinite(points['y']) & np.isfinite(points['z'])):
+        raise ValueError('Cloud contains no finite XYZ points')
+
     header = (
         '# .PCD v0.7 - Point Cloud Data file format\n'
         f'# frame_id: {target_frame}\n'
@@ -139,6 +144,7 @@ class CapturePointCloudsService(Node):
         self.condition = threading.Condition()
         self.request_stamp = None
         self.clouds = [None, None]
+        self.empty_clouds = set()
         self.cloud_group = MutuallyExclusiveCallbackGroup()
         self.subscriptions_ = [self.create_subscription(
             PointCloud2, topic, lambda cloud, index=i: self.receive(index, cloud),
@@ -157,6 +163,9 @@ class CapturePointCloudsService(Node):
         with self.condition:
             # The timestamp check rejects stale samples still in middleware queues.
             if self.request_stamp is not None and stamp > self.request_stamp:
+                if cloud.width * cloud.height == 0:
+                    self.empty_clouds.add(index)
+                    return
                 previous = self.clouds[index]
                 if previous is None or stamp >= Time.from_msg(previous.header.stamp).nanoseconds:
                     self.clouds[index] = cloud
@@ -203,17 +212,21 @@ class CapturePointCloudsService(Node):
             deadline = time.monotonic() + self.capture_timeout
             with self.condition:
                 self.clouds = [None, None]
+                self.empty_clouds.clear()
                 self.request_stamp = started
                 while not all(cloud is not None for cloud in self.clouds):
                     remaining = deadline - time.monotonic()
                     if remaining <= 0 or not rclpy.ok():
-                        missing = ', '.join(f'robot_{i + 1}' for i, cloud in enumerate(self.clouds)
+                        missing = ', '.join(f'robot_{i + 1}' +
+                                            (' (only empty clouds received)' if i in self.empty_clouds else '')
+                                            for i, cloud in enumerate(self.clouds)
                                             if cloud is None)
-                        raise TimeoutError(f'Timed out waiting for fresh clouds: {missing}')
+                        raise TimeoutError(f'Timed out waiting for fresh clouds with points: {missing}')
                     self.condition.wait(timeout=min(remaining, 0.1))
                 clouds = list(self.clouds)
                 self.request_stamp = None
                 self.clouds = [None, None]
+                self.empty_clouds.clear()
 
             # Resolve both transforms before creating any files.
             transforms = [self.lookup_transform(cloud) for cloud in clouds]
@@ -248,6 +261,7 @@ class CapturePointCloudsService(Node):
             with self.condition:
                 self.request_stamp = None
                 self.clouds = [None, None]
+                self.empty_clouds.clear()
         return response
 
 

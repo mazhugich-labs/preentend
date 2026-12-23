@@ -7,12 +7,18 @@
 #include <preentend_perception/srv/surface_reconstruction.hpp>
 #include <preentend_perception/srv/add_pcd_to_moveit_octomap.hpp>
 #include <preentend_perception/srv/remove_pcd_from_moveit_octomap.hpp>
+#include <preentend_planning/srv/start_wash_path_plan.hpp>
+#include <preentend_planning/srv/read_wash_paths.hpp>
+#include <preentend_planning/srv/clear_wash_path_plan.hpp>
 #include <chrono>
 #include <optional>
 
 namespace preentend_orchestrator
 {
 namespace srv = preentend_perception::srv;
+using StartWashPathPlan = preentend_planning::srv::StartWashPathPlan;
+using ReadWashPaths = preentend_planning::srv::ReadWashPaths;
+using ClearWashPathPlan = preentend_planning::srv::ClearWashPathPlan;
 
 // Freeze progression at a leaf boundary without halting in-flight services.
 // Successful responses received during Stop are retained until Resume.
@@ -68,6 +74,19 @@ public:
     : Base(name, config, params), context_(std::move(context)), discovery_timeout_(discovery_timeout) {}
   BT::NodeStatus tick() override
   {
+    if constexpr (std::is_same_v<Service, ClearWashPathPlan>)
+    {
+      if (this->status() == BT::NodeStatus::IDLE && context_->wash_plan_id.empty()) return BT::NodeStatus::SUCCESS;
+    }
+    if constexpr (std::is_same_v<Service, ReadWashPaths>)
+    {
+      if (poll_again_)
+      {
+        if (!context_->allowNew() || std::chrono::steady_clock::now() < next_poll_) return BT::NodeStatus::RUNNING;
+        this->resetStatus();
+        poll_again_ = false;
+      }
+    }
     if (retry_discovery_)
     {
       if (!context_->allowNew())
@@ -87,13 +106,14 @@ public:
         return BT::NodeStatus::SUCCESS;
     }
     const auto result = Base::tick();
-    if (retry_discovery_) return BT::NodeStatus::RUNNING;
+    if (retry_discovery_ || poll_again_) return BT::NodeStatus::RUNNING;
     discovery_started_.reset();
     return result;
   }
   void halt() override
   {
     retry_discovery_ = false;
+    poll_again_ = false;
     discovery_started_.reset();
     Base::halt();
   }
@@ -107,10 +127,19 @@ public:
       ports.insert(BT::InputPort<bool>("skip_if_not_applied", false,
         "Skip undo when this process has no acknowledged apply left to clean up"));
     }
-    else if constexpr (!std::is_same_v<Service, srv::RemovePcdFromMoveitOctomap>)
+    else if constexpr (std::is_same_v<Service, ReadWashPaths>)
+    {
+      ports.insert(BT::InputPort<std::string>("plan_id"));
+    }
+    else if constexpr (!std::is_same_v<Service, srv::RemovePcdFromMoveitOctomap> &&
+                       !std::is_same_v<Service, ClearWashPathPlan>)
     {
       ports.insert(BT::InputPort<std::string>("job_id"));
       ports.insert(BT::InputPort<std::string>("scan_id"));
+      if constexpr (std::is_same_v<Service, StartWashPathPlan>)
+      {
+        ports.insert(BT::OutputPort<std::string>("plan_id"));
+      }
       if constexpr (std::is_same_v<Service, srv::CapturePointClouds>)
         ports.insert(BT::InputPort<std::string>("capture_id"));
     }
@@ -124,6 +153,15 @@ public:
       config_operation_ = this->template getInput<std::string>("operation").value();
       if (config_operation_ != "apply" && config_operation_ != "undo") return false;
       request->config_names = {config_name_};
+    }
+    else if constexpr (std::is_same_v<Service, ReadWashPaths> || std::is_same_v<Service, ClearWashPathPlan>)
+    {
+      request->plan_id = context_->wash_plan_id;
+      if constexpr (std::is_same_v<Service, ReadWashPaths>)
+      {
+        request->plan_id = this->template getInput<std::string>("plan_id").value();
+        request->robot_id = 0;
+      }
     }
     else if constexpr (!std::is_same_v<Service, srv::RemovePcdFromMoveitOctomap>)
     {
@@ -149,6 +187,34 @@ public:
       }
     }
     else success = response->status;
+    if constexpr (std::is_same_v<Service, StartWashPathPlan>)
+    {
+      if (success && response->plan_id.empty())
+      {
+        context_->uncertain_service = true;
+        context_->fail(this->name()+": accepted plan has no ownership token");
+        return BT::NodeStatus::FAILURE;
+      }
+      if (success)
+      {
+        context_->wash_plan_id = response->plan_id;
+        this->setOutput("plan_id", response->plan_id);
+      }
+    }
+    if constexpr (std::is_same_v<Service, ClearWashPathPlan>)
+    {
+      if (success) context_->wash_plan_id.clear();
+    }
+    if constexpr (std::is_same_v<Service, ReadWashPaths>)
+    {
+      if (success && response->state == "running")
+      {
+        poll_again_ = true;
+        next_poll_ = std::chrono::steady_clock::now()+std::chrono::milliseconds(100);
+        return BT::NodeStatus::SUCCESS;  // Base requires a completed result; tick() keeps this leaf RUNNING.
+      }
+      success = success && response->state == "completed" && response->finished;
+    }
     if (!success) context_->fail(this->name() + ": " + response->message);
     return success ? BT::NodeStatus::SUCCESS : BT::NodeStatus::FAILURE;
   }
@@ -167,19 +233,21 @@ public:
         return BT::NodeStatus::FAILURE;
       }
     }
-    if (error == BT::SERVICE_TIMEOUT)
+    const bool unknown_result = error == BT::SERVICE_TIMEOUT && !std::is_same_v<Service, ReadWashPaths>;
+    if (unknown_result)
     {
       // ROS services cannot be canceled. Never permit a new scan or cleanup
       // to race a request whose side effects are still unknown.
       context_->uncertain_service = true;
     }
     context_->fail(this->name() + ": " + BT::toStr(error) +
-      (error == BT::SERVICE_TIMEOUT ? "; remote result unknown; restart only after resolving it" : ""));
+      (unknown_result ? "; remote result unknown; restart only after resolving it" : ""));
     return BT::NodeStatus::FAILURE;
   }
 private:
   std::shared_ptr<RunContext> context_;
-  bool retry_discovery_ = false;
+  bool retry_discovery_ = false, poll_again_ = false;
+  std::chrono::steady_clock::time_point next_poll_;
   double discovery_timeout_;
   std::string config_name_, config_operation_;
   std::optional<std::chrono::steady_clock::time_point> discovery_started_;
@@ -189,6 +257,9 @@ void registerServiceNodes(BT::BehaviorTreeFactory& factory, const BT::RosNodePar
                           const std::shared_ptr<RunContext>& context, double discovery_timeout)
 {
   factory.registerNodeType<RunGate>("RunGate", context);
+  factory.registerNodeType<ServiceLeaf<StartWashPathPlan>>("StartWashPathPlan", params, context, discovery_timeout);
+  factory.registerNodeType<ServiceLeaf<ReadWashPaths>>("WaitWashPathPlan", params, context, discovery_timeout);
+  factory.registerNodeType<ServiceLeaf<ClearWashPathPlan>>("ClearWashPathPlan", params, context, discovery_timeout);
   factory.registerNodeType<ServiceLeaf<srv::CollisionConfigs>>("CollisionConfigs", params, context, discovery_timeout);
   factory.registerNodeType<ServiceLeaf<srv::CapturePointClouds>>("CapturePointClouds", params, context, discovery_timeout);
   factory.registerNodeType<ServiceLeaf<srv::FusePointClouds>>("FusePointClouds", params, context, discovery_timeout);

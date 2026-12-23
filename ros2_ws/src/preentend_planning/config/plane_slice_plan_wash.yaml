@@ -1,0 +1,47 @@
+plane_slice_plan_wash_service:
+  ros__parameters:
+    jobs_folder: /home/ros2_ws/jobs
+    mesh_frame: base_link
+    preparation_service: /prepare_trajectory_planning
+    preparation_timeout: 10.0
+    # Queue mode applies the divider before making paths available.
+    apply_workspace_divider: true
+    workspace_divider_config: workspace_divider
+    # Meters beyond the bbox side: both X ends, and the +Z top only.
+    workspace_divider_padding_x: 0.5
+    workspace_divider_padding_z: 0.5
+    apply_collision_configs_service: /apply_collision_configs_server
+    undo_collision_configs_service: /undo_collision_configs_server
+    collision_config_timeout: 10.0
+    # Meters from the longitudinal separating plane, toward each robot.
+    y_offset: 0.2
+    # Height from the mesh origin, along prepared box Z. Current scans use base_link.
+    z_offset: 0.3
+    # Select front: true = positive bbox X, false = negative bbox X.
+    front_at_positive_x: true
+    # Maximum gap along either half's reference geodesic, meters.
+    width_max: 0.4
+    # Maximum interpolation gap for both surface samples and offset TCP positions.
+    point_spacing: 0.05
+    # Outward normal standoff in meters. Tool +Z points back toward the surface.
+    tool_offset: 0.25
+    tool_z_points_to_surface: true
+    normal_smoothing_radius: 0.12
+    normal_smoothing_iterations: 2
+    # Radians: at most 10 degrees between adjacent outward normals.
+    max_normal_step_angle: 0.17453292519943295
+    # Blend toward projected bbox X near a perpendicular tangent to avoid 180-degree heading flips.
+    # Set to 0 for strict projected-tangent alignment everywhere.
+    heading_blend_threshold: 0.3
+    show_tool_frames: true
+    pose_marker_stride: 10
+    pose_axis_length: 0.06
+    normal_marker_length: 0.08
+    geometry_tolerance: 1.0e-7
+    marker_width: 0.015
+    max_mesh_faces: 200000
+    max_path_points: 200000
+    # Includes the two boundary paths; each half has interval_count + 1 paths.
+    max_paths_per_robot: 128
+    max_total_path_points: 500000
+    max_reference_faces: 25000

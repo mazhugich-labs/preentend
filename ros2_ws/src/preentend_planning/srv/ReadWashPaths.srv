@@ -1,0 +1,25 @@
+# Empty is permitted only with robot_id=0 to discover the active session.
+string plan_id
+# 1/2 selects a robot; 3 reads matching pairs; 0 queries status without paths.
+uint8 robot_id
+# Pair index, initially zero (also the per-robot cursor). Reads never delete data.
+uint32 cursor
+# 1..128 paths for robot 1/2 or pairs for robot 3; may return fewer ready items.
+uint32 max_paths
+---
+bool status
+string message
+string plan_id
+string job_id
+string scan_id
+# running, completed, failed, canceled. Unknown plans return status=false.
+string state
+std_msgs/Header header
+# For robot 3: [robot_1/index_i, robot_2/index_i, robot_1/index_i+1, ...].
+preentend_planning/SurfacePath[] paths
+uint32 next_cursor
+# True when production ended and this robot cursor reached the available tail.
+# For status-only reads, true when production ended.
+bool finished
+uint32 robot_1_count
+uint32 robot_2_count

@@ -21,6 +21,7 @@ from preentend_perception.srv import (
     CollisionConfigs, CapturePointClouds, FusePointClouds, SurfaceReconstruction,
     AddPcdToMoveitOctomap, RemovePcdFromMoveitOctomap,
 )
+from preentend_planning.srv import StartWashPathPlan, ReadWashPaths, ClearWashPathPlan
 from preentend_orchestrator.srv import StartScan
 from preentend_orchestrator.msg import OrchestratorStatus
 
@@ -47,6 +48,8 @@ class Harness:
         self.blocks = {}
         self.failures = set()
         self.scene_configs = set()
+        self.path_production_done = threading.Event()
+        self.path_production_done.set()
         self.cancel_release = threading.Event()
         self.cancel_release.set()
         self.accept_release = threading.Event()
@@ -56,6 +59,8 @@ class Harness:
             ('apply_configs', CollisionConfigs), ('undo_configs', CollisionConfigs),
             ('capture', CapturePointClouds), ('fuse', FusePointClouds),
             ('surface_reconstruction', SurfaceReconstruction),
+            ('start_wash_paths', StartWashPathPlan), ('read_wash_paths', ReadWashPaths),
+            ('clear_wash_paths', ClearWashPathPlan),
             ('add_octomap', AddPcdToMoveitOctomap), ('remove_octomap', RemovePcdFromMoveitOctomap),
         ):
             def callback(request, response, key=key):
@@ -77,6 +82,11 @@ class Harness:
                     response.status = success
                 else:
                     response.success = success
+                if key == 'start_wash_paths' and success:
+                    response.plan_id = request.job_id+'/'+request.scan_id
+                if key == 'read_wash_paths':
+                    response.state = 'completed' if self.path_production_done.is_set() else 'running'
+                    response.finished = self.path_production_done.is_set()
                 response.message = 'ok' if success else f'{name} rejected'
                 self.events.append(name + '_end')
                 return response
@@ -124,7 +134,7 @@ class Harness:
         binary = Path(get_package_prefix('preentend_orchestrator'))/'lib/preentend_orchestrator/orchestrator'
         args = [str(binary), '--ros-args', '-r', '__ns:='+self.prefix]
         endpoints = ('apply_configs', 'undo_configs', 'capture', 'fuse',
-                     'surface_reconstruction', 'add_octomap', 'remove_octomap', 'move_action')
+                     'surface_reconstruction', 'start_wash_paths', 'read_wash_paths', 'clear_wash_paths', 'add_octomap', 'remove_octomap', 'move_action')
         for name in endpoints:
             args += ['-p', f'endpoints.{name}:={self.prefix}/{name}']
         for name, value in params.items():
@@ -551,7 +561,7 @@ def test_tree_runs_real_surface_reconstruction_to_completion(harness, tmp_path):
             assert client.wait_for_service(timeout_sec=10)
             assert h.call('start').status
             h.state('completed')
-            assert h.status.message == 'Scan complete: OctoMap applied and mesh reconstructed'
+            assert h.status.message == 'Scan complete: OctoMap applied, mesh reconstructed, and wash paths ready'
             # Scan completion requires the processed mesh to be fully written.
             with (directory / 'mesh.ply').open('rb') as mesh:
                 header = []
@@ -579,3 +589,166 @@ def test_tree_runs_real_surface_reconstruction_to_completion(harness, tmp_path):
                 process.wait()
             log.seek(0)
             assert process.returncode == 0, log.read()
+
+
+def test_path_queue_starts_after_mesh_and_reset_cancels_producer(harness):
+    h = harness()
+    h.path_production_done.clear()
+    assert h.call('start').status
+    h.seen('read_wash_paths_end')
+    assert h.status.state == 'running'
+    assert h.events.index('surface_reconstruction_end') < h.events.index('start_wash_paths_start')
+    starts = [r for key, r in h.requests if key == 'start_wash_paths']
+    assert len(starts) == 1
+    assert set(starts[0].get_fields_and_field_types()) == {'job_id', 'scan_id'}
+    assert (starts[0].job_id, starts[0].scan_id) == ('job_1', 'scan_1')
+    assert h.call('reset').success
+    h.state('idle')
+    assert h.events.index('clear_wash_paths_end') < h.events.index('remove_octomap_start')
+    clears = [r for key, r in h.requests if key == 'clear_wash_paths']
+    assert len(clears) == 1 and clears[0].plan_id == 'job_1/scan_1'
+    assert h.call('reset').success
+    h.state('idle')
+    assert h.events.count('clear_wash_paths_start') == 1
+
+
+def test_stop_resume_retains_queue_session_and_waits_for_production(harness):
+    h = harness()
+    h.path_production_done.clear()
+    assert h.call('start').status
+    h.seen('read_wash_paths_end')
+    assert h.call('stop').success
+    h.state('paused')
+    h.path_production_done.set()  # Remote production may finish while progression is paused.
+    time.sleep(.15)
+    assert h.status.state == 'paused'
+    assert h.call('resume').success
+    h.state('completed')
+    assert h.events.count('start_wash_paths_start') == 1
+    assert 'clear_wash_paths_start' not in h.events
+
+
+def test_path_failure_and_cleanup_retry_keep_ownership(harness):
+    h = harness()
+    h.failures.add('read_wash_paths')
+    assert h.call('start').status
+    h.state('failed')
+    h.failures.add('clear_wash_paths')
+    assert h.call('reset').success
+    h.state('failed')
+    assert 'remove_octomap_start' not in h.events
+    h.failures.remove('clear_wash_paths')
+    assert h.call('reset').success
+    h.state('idle')
+    assert h.events.count('clear_wash_paths_start') == 2
+
+
+def test_tree_runs_real_path_producer_and_fitted_divider_cleanup(harness, tmp_path):
+    from moveit_msgs.msg import CollisionObject
+    from moveit_msgs.srv import ApplyPlanningScene
+    jobs = tmp_path/'jobs'
+    directory = jobs/'job_1'/'scan_1'
+    directory.mkdir(parents=True)
+    vertices = [(-2., -1., .5), (2., -1., .5), (2., 1., .5), (-2., 1., .5),
+                (-2., -1., 1.5), (2., -1., 1.5), (2., 1., 1.5), (-2., 1., 1.5)]
+    faces = [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4),
+             (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7)]
+    mesh = ('ply\nformat ascii 1.0\ncomment frame_id: base_link\nelement vertex 8\n'
+            'property double x\nproperty double y\nproperty double z\nelement face 12\n'
+            'property list uchar uint vertex_indices\nend_header\n'+
+            ''.join(f'{x} {y} {z}\n' for x, y, z in vertices)+
+            ''.join(f'3 {a} {b} {c}\n' for a, b, c in faces))
+    (directory/'mesh.ply').write_text(mesh)
+    prefix = f'/real_wash_pipeline_{os.getpid()}_{time.monotonic_ns()}'
+    h = harness(**{f'endpoints.{name}_wash_paths': prefix+'/'+endpoint
+                   for name, endpoint in [('start', 'start'), ('read', 'read'), ('clear', 'clear')]})
+    world, changes = {}, []
+    def apply(request, response):
+        for obj in request.scene.world.collision_objects:
+            changes.append(obj)
+            if obj.operation == CollisionObject.ADD:
+                world[obj.id] = obj
+            else:
+                world.pop(obj.id, None)
+        response.success = True
+        return response
+    peer = h.node.create_service(ApplyPlanningScene, prefix+'/moveit', apply, callback_group=h.group)
+    config = tmp_path/'real_paths.yaml'
+    config.write_text(yaml.safe_dump({'/**': {'ros__parameters': {
+        'jobs_folder': str(jobs), 'y_offset': .2, 'z_offset': .75, 'width_max': .4,
+        'preparation_service': prefix+'/prepare',
+        'apply_collision_configs_service': prefix+'/apply',
+        'undo_collision_configs_service': prefix+'/undo'}}}))
+    planning = Path(get_package_prefix('preentend_planning'))/'lib/preentend_planning'
+    perception = Path(get_package_prefix('preentend_perception'))/'lib/preentend_perception'
+    commands = [
+        [str(planning/'prepare_trajectory_planning_service'), '--ros-args', '--params-file', str(config),
+         '-r', 'prepare_trajectory_planning:='+prefix+'/prepare'],
+        [str(perception/'update_planning_scene_service'), '--ros-args',
+         '-p', 'apply_planning_scene_service:='+prefix+'/moveit',
+         '-r', 'apply_collision_configs_server:='+prefix+'/apply',
+         '-r', 'undo_collision_configs_server:='+prefix+'/undo'],
+        [str(planning/'plane_slice_plan_wash_service'), '--ros-args', '--params-file', str(config),
+         '-r', 'plane_slice_plan_wash/start:='+prefix+'/start',
+         '-r', 'plane_slice_plan_wash/read:='+prefix+'/read',
+         '-r', 'plane_slice_plan_wash/clear:='+prefix+'/clear'],
+    ]
+    processes, logs = [], []
+    client = h.node.create_client(ReadWashPaths, prefix+'/read')
+    try:
+        for i, command in enumerate(commands):
+            logs.append((tmp_path/f'real_paths_{i}.log').open('w+'))
+            processes.append(subprocess.Popen(command, stdout=logs[-1], stderr=subprocess.STDOUT))
+        assert client.wait_for_service(timeout_sec=10)
+        assert h.call('start').status
+        h.state('completed')
+        token = wait(lambda: h.status.wash_plan_id)
+        future = client.call_async(ReadWashPaths.Request(plan_id=token, robot_id=3, max_paths=1))
+        wait(future.done)
+        batch = future.result()
+        assert batch.status and len(batch.paths) == 2 and batch.state == 'completed'
+        assert batch.robot_1_count == batch.robot_2_count == 5  # The planner's configured width .4 determines N.
+        assert batch.header.frame_id == 'base_link'
+        assert all(p.tool_poses for p in batch.paths)
+        assert [(p.robot_id, p.index) for p in batch.paths] == [(1, 0), (2, 0)]
+        assert len(world) == 1
+        divider = next(iter(world.values()))
+        assert divider.id == 'preentend/collision_configs/workspace_divider/plane_0'
+        assert divider.pose.position.z == pytest.approx(1.25)
+        assert divider.header.frame_id == 'base_link'
+        assert list(divider.primitives[0].dimensions) == [5., 1.5, .01]
+        assert divider.pose.position.z-divider.primitives[0].dimensions[1]/2 == pytest.approx(.5)
+        assert divider.pose.position.z+divider.primitives[0].dimensions[1]/2 == pytest.approx(2.)
+        assert h.call('reset').success
+        h.state('idle')
+        assert not world and not h.status.wash_plan_id
+        assert [obj.operation for obj in changes] == [CollisionObject.ADD, CollisionObject.REMOVE]
+        assert (directory/'mesh.ply').read_text() == mesh
+    finally:
+        h.node.destroy_client(client)
+        for process, log in reversed(list(zip(processes, logs))):
+            process.send_signal(signal.SIGINT)
+            try:
+                process.wait(timeout=12)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+            log.seek(0)
+            output = log.read()
+            log.close()
+            assert process.returncode == 0, output
+        h.node.destroy_service(peer)
+
+
+def test_read_only_queue_timeout_allows_reset_without_ambiguous_side_effects(harness):
+    h = harness(service_timeout=.2)
+    release = h.block('read_wash_paths')
+    assert h.call('start').status
+    h.seen('read_wash_paths_start')
+    h.state('failed')
+    assert h.status.can_reset
+    assert 'remote result unknown' not in h.status.message
+    release.set()
+    assert h.call('reset').success
+    h.state('idle')
+    assert h.events.count('clear_wash_paths_start') == 1

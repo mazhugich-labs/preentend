@@ -23,13 +23,19 @@
         <RunGate><AddOctomap name="AddOctomap" service_name="{add_octomap}" job_id="{job_id}" scan_id="{scan_id}"/></RunGate>
         <RunGate><SurfaceReconstruction name="SurfaceReconstruction" service_name="{surface_reconstruction}" job_id="{job_id}" scan_id="{scan_id}"/></RunGate>
       </ParallelAll>
+      <RunGate><StartWashPathPlan name="StartWashPaths" service_name="{start_wash_paths}" job_id="{job_id}" scan_id="{scan_id}" plan_id="{wash_plan_id}"/></RunGate>
+      <!-- Robot motion-planning consumers can read paths while this leaf waits for production. -->
+      <RunGate><WaitWashPathPlan name="WaitWashPaths" service_name="{read_wash_paths}" plan_id="{wash_plan_id}"/></RunGate>
     </Sequence>
   </BehaviorTree>
   <BehaviorTree ID="Reset">
-    <!-- Try outstanding cleanups even if one fails. Files and cars remain available. -->
-    <ParallelAll max_failures="1">
-      <RunGate><RemoveOctomap name="ResetOctomap" service_name="{remove_octomap}"/></RunGate>
-      <RunGate><CollisionConfigs name="ResetScanConfig" service_name="{undo_configs}" config_name="scan_config" operation="undo" skip_if_not_applied="true"/></RunGate>
-    </ParallelAll>
+    <!-- Stop production/remove its divider before parallel scene cleanup. Files and cars remain. -->
+    <Sequence>
+      <RunGate><ClearWashPathPlan name="ClearWashPaths" service_name="{clear_wash_paths}"/></RunGate>
+      <ParallelAll max_failures="1">
+        <RunGate><RemoveOctomap name="ResetOctomap" service_name="{remove_octomap}"/></RunGate>
+        <RunGate><CollisionConfigs name="ResetScanConfig" service_name="{undo_configs}" config_name="scan_config" operation="undo" skip_if_not_applied="true"/></RunGate>
+      </ParallelAll>
+    </Sequence>
   </BehaviorTree>
 </root>

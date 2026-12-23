@@ -11,6 +11,8 @@
   <depend>rcl_interfaces</depend>
   <depend>std_msgs</depend>
   <depend>geometry_msgs</depend>
+  <depend>visualization_msgs</depend>
+  <depend>preentend_perception</depend>
   <build_depend>libcgal-dev</build_depend>
   <build_depend>eigen</build_depend>
   <exec_depend>rosidl_default_runtime</exec_depend>

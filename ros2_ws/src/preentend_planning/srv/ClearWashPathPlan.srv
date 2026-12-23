@@ -1,0 +1,6 @@
+string plan_id
+---
+# Cancels production, waits for it to stop, removes its divider, and clears paths.
+# A successful repeated clear of the same plan is idempotent.
+bool status
+string message

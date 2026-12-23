@@ -11,6 +11,7 @@ find_package(action_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(behaviortree_ros2 REQUIRED)
 find_package(preentend_perception REQUIRED)
+find_package(preentend_planning REQUIRED)
 find_package(moveit_msgs REQUIRED)
 find_package(ament_index_cpp REQUIRED)
 find_package(tinyxml2_vendor REQUIRED)
@@ -31,7 +32,7 @@ add_library(orchestrator_bt_nodes SHARED src/bt_nodes.cpp src/move_to_state.cpp)
 target_include_directories(orchestrator_bt_nodes PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
 ament_target_dependencies(orchestrator_bt_nodes rclcpp rclcpp_action behaviortree_ros2
-  preentend_perception moveit_msgs action_msgs)
+  preentend_perception preentend_planning moveit_msgs action_msgs)
 target_link_libraries(orchestrator_bt_nodes tinyxml2::tinyxml2)
 
 add_executable(orchestrator src/orchestrator.cpp)
@@ -52,7 +53,7 @@ install(DIRECTORY behavior_trees config launch DESTINATION share/${PROJECT_NAME}
 install(FILES README.md DESTINATION share/${PROJECT_NAME})
 install(PROGRAMS scripts/control_panel DESTINATION lib/${PROJECT_NAME})
 ament_export_targets(orchestrator_bt_nodesTargets HAS_LIBRARY_TARGET)
-ament_export_dependencies(behaviortree_ros2 preentend_perception moveit_msgs rclcpp rclcpp_action
+ament_export_dependencies(behaviortree_ros2 preentend_perception preentend_planning moveit_msgs rclcpp rclcpp_action
   tinyxml2_vendor TinyXML2 action_msgs)
 if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)

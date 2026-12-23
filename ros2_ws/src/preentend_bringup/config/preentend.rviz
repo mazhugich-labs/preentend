@@ -4,8 +4,10 @@ Panels:
     Name: Displays
     Property Tree Widget:
       Expanded:
-        - /MotionPlanning1/Scene Geometry1
+        - /Global Options1
         - /Marker1/Topic1
+        - /Wash Surface Paths1/Topic1
+        - /TF1/Frames1
       Splitter Ratio: 0.5
     Tree Height: 906
   - Class: rviz_common/Selection
@@ -322,7 +324,7 @@ Visualization Manager:
         Interactive Marker Size: 0
         Joint Violation Color: 255; 0; 255
         Planning Group: preentend
-        Query Goal State: true
+        Query Goal State: false
         Query Start State: false
         Show Workspace: false
         Start State Alpha: 1
@@ -582,6 +584,186 @@ Visualization Manager:
         Reliability Policy: Reliable
         Value: /perception/box_edges
       Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: Wash Surface Paths
+      Namespaces:
+        {}
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /planning/wash_paths
+      Value: true
+    - Class: rviz_default_plugins/TF
+      Enabled: true
+      Filter (blacklist): ""
+      Filter (whitelist): ""
+      Frame Timeout: 15
+      Frames:
+        All Enabled: false
+        base_link:
+          Value: false
+        bottom_link:
+          Value: false
+        front_link:
+          Value: false
+        left_link:
+          Value: false
+        rear_link:
+          Value: false
+        right_link:
+          Value: false
+        robot_1_base_link:
+          Value: false
+        robot_1_camera_bottom_screw_frame:
+          Value: false
+        robot_1_camera_color_frame:
+          Value: false
+        robot_1_camera_color_optical_frame:
+          Value: false
+        robot_1_camera_depth_frame:
+          Value: false
+        robot_1_camera_depth_optical_frame:
+          Value: false
+        robot_1_camera_link:
+          Value: false
+        robot_1_camera_right_frame:
+          Value: false
+        robot_1_camera_right_optical_frame:
+          Value: false
+        robot_1_ea_carrier_link:
+          Value: false
+        robot_1_ea_track_link:
+          Value: false
+        robot_1_eef_link:
+          Value: false
+        robot_1_eef_tcp:
+          Value: true
+        robot_1_flange:
+          Value: false
+        robot_1_link_1:
+          Value: false
+        robot_1_link_2:
+          Value: false
+        robot_1_link_3:
+          Value: false
+        robot_1_link_4:
+          Value: false
+        robot_1_link_5:
+          Value: false
+        robot_1_link_6:
+          Value: false
+        robot_2_base_link:
+          Value: false
+        robot_2_camera_bottom_screw_frame:
+          Value: false
+        robot_2_camera_color_frame:
+          Value: false
+        robot_2_camera_color_optical_frame:
+          Value: false
+        robot_2_camera_depth_frame:
+          Value: false
+        robot_2_camera_depth_optical_frame:
+          Value: false
+        robot_2_camera_link:
+          Value: false
+        robot_2_camera_right_frame:
+          Value: false
+        robot_2_camera_right_optical_frame:
+          Value: false
+        robot_2_ea_carrier_link:
+          Value: false
+        robot_2_ea_track_link:
+          Value: false
+        robot_2_eef_link:
+          Value: false
+        robot_2_eef_tcp:
+          Value: true
+        robot_2_flange:
+          Value: false
+        robot_2_link_1:
+          Value: false
+        robot_2_link_2:
+          Value: false
+        robot_2_link_3:
+          Value: false
+        robot_2_link_4:
+          Value: false
+        robot_2_link_5:
+          Value: false
+        robot_2_link_6:
+          Value: false
+        top_link:
+          Value: false
+        world:
+          Value: false
+      Marker Scale: 1
+      Name: TF
+      Show Arrows: true
+      Show Axes: true
+      Show Names: false
+      Tree:
+        world:
+          bottom_link:
+            base_link:
+              robot_1_ea_track_link:
+                robot_1_ea_carrier_link:
+                  robot_1_base_link:
+                    robot_1_link_1:
+                      robot_1_link_2:
+                        robot_1_link_3:
+                          robot_1_link_4:
+                            robot_1_link_5:
+                              robot_1_link_6:
+                                robot_1_flange:
+                                  robot_1_eef_link:
+                                    robot_1_camera_bottom_screw_frame:
+                                      robot_1_camera_link:
+                                        robot_1_camera_color_frame:
+                                          robot_1_camera_color_optical_frame:
+                                            {}
+                                          robot_1_camera_depth_frame:
+                                            robot_1_camera_depth_optical_frame:
+                                              {}
+                                        robot_1_camera_right_frame:
+                                          robot_1_camera_right_optical_frame:
+                                            {}
+                                    robot_1_eef_tcp:
+                                      {}
+              robot_2_ea_track_link:
+                robot_2_ea_carrier_link:
+                  robot_2_base_link:
+                    robot_2_link_1:
+                      robot_2_link_2:
+                        robot_2_link_3:
+                          robot_2_link_4:
+                            robot_2_link_5:
+                              robot_2_link_6:
+                                robot_2_flange:
+                                  robot_2_eef_link:
+                                    robot_2_camera_bottom_screw_frame:
+                                      robot_2_camera_link:
+                                        robot_2_camera_color_frame:
+                                          robot_2_camera_color_optical_frame:
+                                            {}
+                                          robot_2_camera_depth_frame:
+                                            robot_2_camera_depth_optical_frame:
+                                              {}
+                                        robot_2_camera_right_frame:
+                                          robot_2_camera_right_optical_frame:
+                                            {}
+                                    robot_2_eef_tcp:
+                                      {}
+            front_link:
+              left_link:
+                rear_link:
+                  right_link:
+                    top_link:
+                      {}
+      Update Interval: 0
+      Value: true
   Enabled: true
   Global Options:
     Background Color: 48; 48; 48
@@ -628,25 +810,25 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 11.87702751159668
+      Distance: 10
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1
         Swap Stereo Eyes: false
         Value: false
       Focal Point:
-        X: 0.829835832118988
-        Y: 0.8613019585609436
-        Z: 0.2474062740802765
+        X: 0
+        Y: 0
+        Z: 0
       Focal Shape Fixed Size: false
       Focal Shape Size: 0.05000000074505806
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Pitch: 0.435398131608963
+      Pitch: 0.7853981852531433
       Target Frame: <Fixed Frame>
-      Value: Orbit (rviz)
-      Yaw: 3.7486023902893066
+      Value: Orbit (rviz_default_plugins)
+      Yaw: 0.7853981852531433
     Saved: ~
 Window Geometry:
   Displays:

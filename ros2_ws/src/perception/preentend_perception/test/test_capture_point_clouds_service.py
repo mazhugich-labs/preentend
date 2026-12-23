@@ -337,3 +337,44 @@ def test_storage_error_returns_no_ids(capture, tmp_path):
     response = send_fresh(node, client, publishers)
     assert not response.status and not response.cloud_ids
     assert blocker.read_text() == 'leave me alone'
+
+
+@pytest.mark.parametrize('empty_robots', [(0,), (1,), (0, 1)])
+def test_empty_clouds_timeout_without_creating_pcds_and_can_retry(capture, empty_robots):
+    node, client, publishers, jobs, _ = capture(capture_timeout=.4)
+    def empty(index, message):
+        if index in empty_robots:
+            message.width, message.height, message.row_step = 0, 1, 0
+            message.data = b''
+    response = send_fresh(node, client, publishers, customize=empty)
+    assert not response.status and not response.cloud_ids
+    assert 'empty clouds' in response.message
+    assert all(f'robot_{i+1}' in response.message for i in empty_robots)
+    assert not list(jobs.rglob('*.pcd'))
+    assert send_fresh(node, client, publishers).status
+
+
+def test_empty_frames_are_skipped_until_fresh_nonempty_clouds_arrive(capture):
+    node, client, publishers, jobs, _ = capture(capture_timeout=1.)
+    began = time.monotonic()
+    def temporarily_empty(_, message):
+        if time.monotonic()-began < .3:
+            message.width, message.height, message.row_step = 0, 1, 0
+            message.data = b''
+    response = send_fresh(node, client, publishers, customize=temporarily_empty)
+    assert response.status, response.message
+    for identifier in response.cloud_ids:
+        metadata, _, _ = read_pcd(jobs/f'{identifier}.pcd')
+        assert metadata['POINTS'] == ['1']
+
+
+@pytest.mark.parametrize('bad_coordinate', [float('nan'), float('inf')])
+def test_cloud_with_no_finite_xyz_points_cannot_commit_either_file(capture, bad_coordinate):
+    node, client, publishers, jobs, _ = capture()
+    def invalid_second(index, message):
+        if index == 1:
+            message.data = struct.pack('<fffIH', bad_coordinate, 2., 3., 0x112233, 42)
+    response = send_fresh(node, client, publishers, customize=invalid_second)
+    assert not response.status and 'robot_2' in response.message and 'no finite XYZ' in response.message
+    assert not response.cloud_ids and not list(jobs.rglob('*.pcd'))
+    assert not list(jobs.rglob('.capture-*'))

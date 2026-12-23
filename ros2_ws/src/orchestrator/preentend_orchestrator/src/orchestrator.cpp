@@ -48,6 +48,9 @@ public:
       {"undo_configs", "/undo_collision_configs_server"},
       {"capture", "/capture_point_clouds"}, {"fuse", "/fuse_point_clouds"},
       {"surface_reconstruction", "/surface_reconstruction"},
+      {"start_wash_paths", "/plane_slice_plan_wash/start"},
+      {"read_wash_paths", "/plane_slice_plan_wash/read"},
+      {"clear_wash_paths", "/plane_slice_plan_wash/clear"},
       {"add_octomap", "/pcd_to_moveit_octomap/add"},
       {"remove_octomap", "/pcd_to_moveit_octomap/remove"}, {"move_action", "/move_action"}})
       endpoints_[pair.first] = setting<std::string>("endpoints." + pair.first, pair.second);
@@ -144,6 +147,7 @@ private:
     auto result = BT::Blackboard::create();
     result->set("job_id", job_id_);
     result->set("scan_id", scan_id_);
+    result->set("wash_plan_id", context_->wash_plan_id);
     for (const auto& pair : endpoints_) result->set(pair.first, pair.second);
     return result;
   }
@@ -166,7 +170,7 @@ private:
           clearContext();
           context_->cleanup = true;
           tree_ = factory_.createTree("Reset", blackboard());
-          message_ = "Removing OctoMap and any outstanding scan_config from the planning scene";
+          message_ = "Canceling path production, removing its divider, and cleaning up the planning scene";
         }
         const auto status = tree_.rootNode() ? tree_.tickExactlyOnce() : BT::NodeStatus::IDLE;
         if (context_->failed && !context_->cleanup && state_ != "resetting")
@@ -194,7 +198,7 @@ private:
             context_->paused = true;
           }
           else if (status == BT::NodeStatus::SUCCESS)
-          { state_ = "completed"; message_ = "Scan complete: OctoMap applied and mesh reconstructed"; }
+          { state_ = "completed"; message_ = "Scan complete: OctoMap applied, mesh reconstructed, and wash paths ready"; }
           else { state_ = "failed"; message_ = context_->message; }
         }
       }
@@ -214,6 +218,7 @@ private:
     status.message = message_;
     status.job_id = job_id_;
     status.scan_id = scan_id_;
+    status.wash_plan_id = context_->wash_plan_id;
     status.active_nodes.assign(context_->active.begin(), context_->active.end());
     status.can_start = state_ == "idle";
     status.can_resume = state_ == "paused";

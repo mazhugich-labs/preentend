@@ -56,7 +56,9 @@ flowchart TD
   Barrier --> Mesh[Point cloud → morphological wrap → SDF<br/>→ curvature smoothing → mesh.ply]
   Octomap --> Ready[Wait for both]
   Mesh --> Ready
-  Ready --> Done[Scan completed]
+  Ready --> Paths[Start wash path queue and apply fitted divider]
+  Paths --> Wait[Wait for path production; robot planners can read concurrently]
+  Wait --> Done[Scan completed; queues retained]
 ```
 
 The four named states and `home` come directly from the installed
@@ -71,7 +73,7 @@ OctoMap loading and the complete `/surface_reconstruction` pipeline run concurre
 after both earlier branches succeed. The `SurfaceReconstruction` leaf sends `job_id`
 and `scan_id` once; the processing node performs morphology, SDF conversion,
 curvature smoothing and mesh extraction internally. The scan completes
-only after both the OctoMap and final processed mesh succeed. The leaves use
+after the OctoMap and processed mesh succeed, followed by successful wash-path production. The leaves use
 asynchronous ROS requests; `ParallelAll`
 keeps tracking every started branch. A failed operation stops progression,
 cancels active motion and drains other requests before entering `failed`.
@@ -105,7 +107,7 @@ MoveIt's cancellation path must work with the active trajectory controller.
 This panel is an operational stop, not an emergency stop.
 
 **Reset** can be requested while running, paused, completed or failed. It first
-stops motion and drains pending service calls, then clears the MoveIt OctoMap
+stops motion and drains pending service calls, then cancels/clears the wash-path queue and removes its divider. It next clears the MoveIt OctoMap
 and undoes `scan_config` if its successful apply has not already been undone.
 A successful undo after returning home is remembered, so Reset skips that
 second removal. Interrupted scans still clean up their outstanding config;
@@ -165,7 +167,7 @@ ros2 service call /orchestrator/reset std_srvs/srv/Trigger '{}'
 Registered leaves: `CollisionConfigs` (endpoint chosen by `service_name`, with
 `operation="apply"` or `operation="undo"` to track acknowledged changes),
 `CapturePointClouds`, `FusePointClouds`, `SurfaceReconstruction`, `AddOctomap`,
-`RemoveOctomap`, and the `MoveToState` MoveGroup action client. The default scan
+`RemoveOctomap`, `StartWashPathPlan`, `WaitWashPathPlan`, `ClearWashPathPlan`, and the `MoveToState` MoveGroup action client. The default scan
 tree uses this single reconstruction leaf; per-stage reconstruction clients
 have been removed. Service leaves extend `BT::RosServiceNode`; `MoveToState`
 extends `BT::RosActionNode` and owns its goal/cancel/result futures to verify
@@ -203,3 +205,38 @@ checkpointed Stop/Resume, cleanup, car guards and the Qt panel offscreen.
 The real-MoveIt integration test runs an isolated `move_group` with a mock
 FollowJointTrajectory controller, verifies controller cancellation, and checks
 that the resumed trajectory starts at the stopped joint position.
+
+
+## Wash-path production
+
+After reconstruction and OctoMap insertion, `StartWashPathPlan` starts
+`/plane_slice_plan_wash/start` using only the scan IDs. Coverage spacing is
+controlled by the planner's `width_max` parameter in `plane_slice_plan_wash.yaml`
+(default 0.3 m). The start leaf stores the returned token as blackboard
+`wash_plan_id` and
+in `/orchestrator/status.wash_plan_id`. `WaitWashPathPlan` polls production
+status at most every 100 ms using `/plane_slice_plan_wash/read`, without
+consuming either robot's queue. Completion means all Cartesian surface paths
+are ready; joint-motion planning and wash execution are separate consumers.
+
+The planner applies the fitted finite `workspace_divider` config before any
+paths become available. Its dimensions follow the bbox XZ side, extended by
+`workspace_divider_padding_x` at both X ends and `workspace_divider_padding_z`
+at the top only (both default 0.5 m in the planner config). Future robot-planning BT branches can run beside
+`WaitWashPathPlan`, fetch batches using the shared plan token and independent
+robot cursors (or `robot_id: 3` for paired batches), and start planning joint motion while later sections are still
+being produced. See the [queue protocol](../../preentend_planning/README.md#incremental-path-queue).
+External consumers should honor the orchestrator's running/paused/resetting
+state and session failures; reading the queue itself does not authorize motion.
+
+Stop retains the session and prevents tree progression. Remote path production
+can finish while paused; Resume queries the same session rather than starting
+another. Reset calls `ClearWashPathPlan` before other scene cleanup, cancels
+unfinished production, and awaits divider removal. A cleanup rejection keeps
+the token for another Reset attempt. A failed status-only read can be reset;
+an ambiguous timed-out scene-changing request still follows the existing
+unknown-result policy. Queue state is not persisted across process restarts.
+
+Wash path production commits matching robot 1/robot 2 indices together. Both
+use the larger required gap count, while each keeps its own reference spacing.
+Endpoint normals are constrained along bbox X before applying standoff.

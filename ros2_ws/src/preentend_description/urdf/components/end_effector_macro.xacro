@@ -27,7 +27,7 @@
 
         <link name="${prefix}eef_tcp" />
         <joint name="${prefix}eef_tcp_joint" type="fixed">
-            <origin xyz="0.22 0 0.12" />
+            <origin xyz="0.22 0 0.12" rpy="${pi/2} 0 ${pi/2}" />
             <parent link="${prefix}eef_link" />
             <child link="${prefix}eef_tcp" />
         </joint>

@@ -19,6 +19,7 @@ struct RunContext
   bool failed = false;
   bool uncertain_service = false;
   std::string message;
+  std::string wash_plan_id;  // Retained until acknowledged queue/divider cleanup.
   std::set<std::string> active;
   // Scene state acknowledged by this process, retained across tree resets.
   std::set<std::string> applied_configs;

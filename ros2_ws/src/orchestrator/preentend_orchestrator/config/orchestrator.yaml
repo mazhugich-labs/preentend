@@ -21,5 +21,8 @@ preentend_orchestrator:
       capture: /capture_point_clouds
       fuse: /fuse_point_clouds
       surface_reconstruction: /surface_reconstruction
+      start_wash_paths: /plane_slice_plan_wash/start
+      read_wash_paths: /plane_slice_plan_wash/read
+      clear_wash_paths: /plane_slice_plan_wash/clear
       add_octomap: /pcd_to_moveit_octomap/add
       remove_octomap: /pcd_to_moveit_octomap/remove

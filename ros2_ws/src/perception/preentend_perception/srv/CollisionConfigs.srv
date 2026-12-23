@@ -1,6 +1,16 @@
 # Named configurations from collision_configs.yaml. At least one name is required.
 # Duplicate names are treated as a single name.
 string[] config_names
+# Optional placement of the named templates in a reference frame (apply only).
+# Existing shape origins/orientations become relative to reference_pose.
+bool use_reference_pose
+string reference_frame
+geometry_msgs/Pose reference_pose
+# Optional length/width override for each named plane's local XY rectangle (apply only).
+# Preserves template thickness, origin, orientation, and object ID.
+bool use_plane_size
+float64 plane_length
+float64 plane_width
 ---
 # True only when MoveIt acknowledges the scene update.
 bool success

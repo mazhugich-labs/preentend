@@ -1,0 +1,8 @@
+string job_id
+string scan_id
+---
+bool status
+string message
+std_msgs/Header header
+preentend_planning/SurfacePath[] paths
+preentend_planning/PathSpacing[] spacing

@@ -381,3 +381,21 @@ ros2 launch preentend_perception mesh_segmentation_service.launch.py \
 ros2 launch preentend_bringup preentend.launch.py \
   mesh_segmentation_config:=/path/to/mesh_segmentation.yaml
 ```
+
+
+Named collision-config applies can optionally set `use_reference_pose: true`,
+`reference_frame`, and a normalized `reference_pose`. Shape poses remain local
+to the named template, and each object's root pose becomes this placement in
+the supplied frame. Config names and object IDs remain unchanged, so undo
+continues to use names alone. With the default false flag, existing placement
+behavior is unchanged. The wash planner uses this to align the finite
+`workspace_divider` template with the fitted car box.
+
+Capture skips fresh zero-point frames while waiting for both cameras. If only empty frames arrive, it times out with the affected robot names and commits no PCDs. Clouds with no finite XYZ samples are also rejected before either file is committed.
+
+Collision-config applies can also set `use_plane_size: true` with positive finite
+`plane_length` and `plane_width` in meters. This resizes each selected plane's
+local XY rectangle while retaining its thickness, local pose and stable object
+ID. It does not modify stored templates; ordinary applies retain configured
+dimensions. Undo still requires only config names. The queued wash planner uses
+this override to size its divider from the fitted bbox and X/Z padding.

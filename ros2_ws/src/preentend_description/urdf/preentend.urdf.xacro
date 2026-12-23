@@ -28,9 +28,10 @@
     </joint>
     <xacro:camera prefix="${prefix}" />
     <joint name="${prefix}camera_joint" type="fixed">
-      <parent link="${prefix}eef_tcp" />
+      <!-- Physical mount: changing the TCP convention must not rotate the camera. -->
+      <parent link="${prefix}eef_link" />
       <child link="${prefix}camera_bottom_screw_frame" />
-      <origin xyz="0.0150215 0 0" rpy="0 0 0" />
+      <origin xyz="0.2350215 0 0.12" rpy="0 0 0" />
     </joint>
   </xacro:macro>
 

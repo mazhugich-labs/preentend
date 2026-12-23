@@ -3,6 +3,18 @@
 # Length/width follow local X/Y; origin is the centre and rpy sets orientation.
 # Optional thickness defaults to 0.01 m, centred on the plane's local Z = 0.
 collision_configs:
+  # Local XZ template. The wash planner overrides length/width from bbox + padding
+  # and shifts its centre upward so the lower edge stays at the bbox bottom.
+  # Thickness and orientation remain defined here.
+  workspace_divider:
+    frame: base_link
+    shapes:
+      - type: plane
+        length: 1.0
+        width: 1.0
+        thickness: 0.01
+        origin: [0.0, 0.0, 0.0]
+        rpy: [1.5707963267948966, 0.0, 0.0]
   scan_config:
     frame: base_link
     shapes:

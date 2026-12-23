@@ -1,0 +1,7 @@
+string job_id
+string scan_id
+---
+bool status
+string message
+# Session token; retain it for all reads and cleanup. One session until cleared.
+string plan_id

@@ -46,7 +46,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/SurfaceReconstruction.srv"
   "srv/MeshSegmentation.srv"
   "srv/AddPcdToMoveitOctomap.srv"
-  "srv/RemovePcdFromMoveitOctomap.srv")
+  "srv/RemovePcdFromMoveitOctomap.srv"
+  DEPENDENCIES geometry_msgs)
 
 add_library(surface_reconstruction_interface INTERFACE)
 target_compile_features(surface_reconstruction_interface INTERFACE cxx_std_17)
