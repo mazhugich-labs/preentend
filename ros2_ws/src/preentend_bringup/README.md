@@ -6,6 +6,65 @@ source install/setup.bash
 ros2 launch preentend_bringup preentend.launch.py
 ```
 
+## Planning pipelines and planner chains
+
+Select pipelines at launch without editing Python or creating a YAML file for
+every combination:
+
+```bash
+# CHOMP creates the initial path, then STOMP refines it.
+ros2 launch preentend_bringup preentend.launch.py planning_pipelines:="chomp+stomp"
+
+# Offer OMPL and the chain in RViz; use the chain for the orchestrator as well.
+ros2 launch preentend_bringup preentend.launch.py \
+  planning_pipelines:="ompl,chomp+stomp" default_planning_pipeline:=chomp_stomp
+
+# Give a chain an explicit name; OMPL can also seed STOMP.
+ros2 launch preentend_bringup preentend.launch.py \
+  planning_pipelines:="ompl,refine=chomp+stomp,ompl+stomp" \
+  default_planning_pipeline:=refine
+```
+
+`planning_pipelines` is comma-separated. Each entry is `[alias=]stage[+stage]`;
+stages execute from left to right. Without an alias, stages joined with `_`
+form the pipeline ID (`chomp_stomp`, `ompl_stomp`). Single entries such as
+`ompl,chomp,stomp` expose independent planners. The default is `ompl` when
+loaded, otherwise the first pipeline; `default_planning_pipeline` overrides it
+by **pipeline ID**. The selected default is passed to MoveGroup, RViz, and the
+orchestrator. In bringup it overrides `planning_pipeline` from the orchestrator
+config. Standalone orchestrator launch preserves that config setting unless
+its new `planning_pipeline` launch argument is supplied.
+
+Each stage loads `<stage>_planning.yaml` from `planning_config_dir`, whose
+default is the installed MoveIt config package's `config/` directory. Override
+that directory for tuned presets; provide every selected stage's file there.
+A preset must export exactly one planner plugin. Settings are deep-merged in
+stage order, with later values taking precedence. Request adapters come from
+the first preset and run once before planning. Response adapters and timing
+settings come from the final preset and run once after the complete chain.
+Each successful planner's trajectory becomes the next planner's seed through
+MoveIt's trajectory constraints. A failed stage aborts the chain. Seeded STOMP uses the incoming trajectory's
+waypoint count; its `num_timesteps` setting applies when STOMP creates its own
+initial trajectory.
+
+For this workspace's MoveIt 2.12, STOMP supports consuming that seed. CHOMP
+supports joint-space goals as the initial planner, but does not consume this
+seed as a downstream planner; OMPL also does not refine it. Therefore
+`chomp+stomp` and `ompl+stomp` are supported, while `ompl+chomp`, `stomp+chomp`,
+and downstream OMPL are rejected. Duplicate plugins within a chain are also
+rejected. All loaded CHOMP presets must share optimizer settings because this
+CHOMP implementation reads the fixed `chomp.*` namespace. The composer supplies
+that namespace even when the chain has a custom ID.
+
+Malformed selections, missing presets, and unavailable planner exports fail
+before any simulation processes start. TrajOpt still requires a compatible ROS 2
+plugin and an adapted preset; the optional template is not auto-loaded. Use an
+empty MoveIt `planner_id` for the chain's default behavior. Allowed planning time
+is passed to each stage; CHOMP uses its own `planning_time_limit`. The complete
+chain can take longer than one stage's budget, so adjust orchestrator motion
+deadlines accordingly. CHOMP's current termination implementation does not interrupt an optimization already in
+progress, so Stop may remain pending until that stage finishes.
+
 The launch starts Gazebo, spawns Preentend, bridges the clock and camera topics,
 publishes the robot transforms, loads ros2_control controllers, and starts
 MoveIt's move_group, RViz, and both camera self-filters from
@@ -76,7 +135,7 @@ executes the four SRDF viewpoints and captures, returns home while fusing, then
 adds the OctoMap while running the complete point-cloud-to-mesh pipeline. Stop cancels active motion;
 Resume replans the interrupted target while retaining completed captures.
 Reset clears the OctoMap and `scan_config` before allowing another scan.
-See [the orchestrator README](../preentend_orchestrator/README.md) for
+See [the orchestrator README](../orchestrator/preentend_orchestrator/README.md) for
 service interfaces, cancellation behavior and configuration.
 Use `control_panel:=false` to omit the desktop panel, or `orchestrator:=false`
 to omit all orchestration processes. Override `orchestrator_config` and

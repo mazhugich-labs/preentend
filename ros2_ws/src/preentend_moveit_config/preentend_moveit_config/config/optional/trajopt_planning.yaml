@@ -1,0 +1,60 @@
+# OPTIONAL TEMPLATE: stock MoveIt 2 Jazzy and this container do not provide
+# trajopt_interface/TrajOptPlanner. This file is kept outside config's root
+# so MoveItConfigsBuilder will not discover and try to load it automatically.
+# Requires a compatible ROS 2 port of the legacy MoveIt TrajOpt interface.
+# Optimizer/problem settings below follow that legacy interface; verify their
+# names, types, and collision-cost support against the port before enabling.
+planning_plugins:
+  - trajopt_interface/TrajOptPlanner
+request_adapters:
+  - default_planning_request_adapters/ResolveConstraintFrames
+  - default_planning_request_adapters/ValidateWorkspaceBounds
+  - default_planning_request_adapters/CheckStartStateBounds
+  - default_planning_request_adapters/CheckStartStateCollision
+response_adapters:
+  - default_planning_response_adapters/AddTimeOptimalParameterization
+  - default_planning_response_adapters/ValidateSolution
+  - default_planning_response_adapters/DisplayMotionPath
+
+totg:
+  path_tolerance: 0.0001
+  resample_dt: 0.02
+  min_angle_change: 0.00001
+
+trajopt_param:
+  improve_ratio_threshold: 0.25
+  min_trust_box_size: 0.0001
+  min_approx_improve: 0.0001
+  min_approx_improve_frac: 0.0
+  max_iter: 100
+  trust_shrink_ratio: 0.1
+  trust_expand_ratio: 1.5
+  cnt_tolerance: 0.0001
+  max_merit_coeff_increases: 5
+  merit_coeff_increase_ratio: 10.0
+  max_time: 10.0
+  merit_error_coeff: 10.0
+  trust_box_size: 0.1
+
+problem_info:
+  basic_info:
+    n_steps: 60
+    # Bounds are on reciprocal timestep (1/dt), following the legacy schema.
+    dt_upper_lim: 2.0
+    dt_lower_lim: 100.0
+    start_fixed: true
+    use_time: false
+    convex_solver: 1  # AUTO_SOLVER
+  init_info:
+    type: 2  # JOINT_INTERPOLATED
+    dt: 0.1
+
+# The legacy interface maps unnamed goal constraints to "goal_tmp".
+# If a port retains that convention, named goals need matching entries here.
+# Final timestep must remain n_steps - 1 when changing the waypoint count.
+joint_pos_term_info:
+  goal_tmp:
+    name: goal_tmp
+    first_timestep: 59
+    last_timestep: 59
+    term_type: 2  # TT_CNT

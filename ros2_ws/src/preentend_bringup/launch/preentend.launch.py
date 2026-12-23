@@ -10,6 +10,7 @@ from launch.actions import (
     EmitEvent,
     IncludeLaunchDescription,
     LogInfo,
+    OpaqueFunction,
     RegisterEventHandler,
 )
 from launch.conditions import IfCondition
@@ -19,6 +20,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from moveit_configs_utils import MoveItConfigsBuilder
+from preentend_bringup.planning_pipelines import compose_planning_pipelines, validate_planner_plugins
 
 
 def _start_after_success(*actions):
@@ -32,7 +34,7 @@ def _start_after_success(*actions):
     return on_exit
 
 
-def generate_launch_description():
+def _launch_setup(context):
     bringup_share = get_package_share_directory("preentend_bringup")
     description_share = get_package_share_directory("preentend_description")
     gazebo_share = get_package_share_directory("preentend_gazebo")
@@ -41,6 +43,13 @@ def generate_launch_description():
     ros_gz_share = get_package_share_directory("ros_gz_sim")
     orchestrator_share = get_package_share_directory("preentend_orchestrator")
     car_share = get_package_share_directory("car_descriptions")
+
+    planning = compose_planning_pipelines(
+        LaunchConfiguration("planning_pipelines").perform(context),
+        LaunchConfiguration("planning_config_dir").perform(context),
+        LaunchConfiguration("default_planning_pipeline").perform(context),
+    )
+    validate_planner_plugins(planning)
 
     # Use the simulation URDF, including the Gazebo controller-manager plugin.
     moveit_config = (
@@ -65,6 +74,8 @@ def generate_launch_description():
         )
         .to_moveit_configs()
     )
+    # Replace the builder's base pipeline parameters with the composed launch-time set.
+    moveit_config.planning_pipelines = planning
     sim_time = {"use_sim_time": True}
 
     gazebo = IncludeLaunchDescription(
@@ -202,9 +213,45 @@ def generate_launch_description():
             "gui": LaunchConfiguration("control_panel"),
             "orchestrator_config": LaunchConfiguration("orchestrator_config"),
             "cars_config": LaunchConfiguration("cars_config"),
+            "planning_pipeline": planning["default_planning_pipeline"],
         }.items(),
     )
 
+    return [
+        LogInfo(msg="Planning pipelines: " + ", ".join(
+            pipeline + "=" + " -> ".join(planning[pipeline]["planning_plugins"])
+            for pipeline in planning["planning_pipelines"])),
+        AppendEnvironmentVariable(
+            "GZ_SIM_RESOURCE_PATH", os.path.dirname(description_share)
+        ),
+        AppendEnvironmentVariable("GZ_SIM_RESOURCE_PATH", os.path.join(car_share, "models")),
+        RegisterEventHandler(OnProcessExit(
+            target_action=spawn_robot,
+            on_exit=_start_after_success(active_controllers),
+        )),
+        RegisterEventHandler(OnProcessExit(
+            target_action=active_controllers,
+            on_exit=_start_after_success(inactive_controllers),
+        )),
+        RegisterEventHandler(OnProcessExit(
+            target_action=inactive_controllers,
+            on_exit=_start_after_success(
+                move_group, rviz, point_cloud_filters, update_planning_scene,
+                capture_point_clouds, fuse_point_clouds, surface_reconstruction, mesh_segmentation,
+                pcd_to_moveit_octomap, orchestrator),
+        )),
+        gazebo,
+        robot_state_publisher,
+        bridge,
+        spawn_robot,
+    ]
+
+
+def generate_launch_description():
+    gazebo_share = get_package_share_directory("preentend_gazebo")
+    moveit_share = get_package_share_directory("preentend_moveit_config")
+    perception_share = get_package_share_directory("preentend_perception")
+    orchestrator_share = get_package_share_directory("preentend_orchestrator")
     return LaunchDescription([
         DeclareLaunchArgument(
             "world",
@@ -245,27 +292,17 @@ def generate_launch_description():
             default_value=os.path.join(perception_share, "config", "pcd_to_moveit_octomap.yaml"),
             description="PCD-to-MoveIt OctoMap jobs folder, frame, resolution and service settings",
         ),
-        AppendEnvironmentVariable(
-            "GZ_SIM_RESOURCE_PATH", os.path.dirname(description_share)
+        DeclareLaunchArgument(
+            "planning_pipelines", default_value="ompl,ompl+stomp",
+            description="Comma-separated [alias=]planner[+planner] pipelines, e.g. ompl,chomp+stomp",
         ),
-        AppendEnvironmentVariable("GZ_SIM_RESOURCE_PATH", os.path.join(car_share, "models")),
-        RegisterEventHandler(OnProcessExit(
-            target_action=spawn_robot,
-            on_exit=_start_after_success(active_controllers),
-        )),
-        RegisterEventHandler(OnProcessExit(
-            target_action=active_controllers,
-            on_exit=_start_after_success(inactive_controllers),
-        )),
-        RegisterEventHandler(OnProcessExit(
-            target_action=inactive_controllers,
-            on_exit=_start_after_success(
-                move_group, rviz, point_cloud_filters, update_planning_scene,
-                capture_point_clouds, fuse_point_clouds, surface_reconstruction, mesh_segmentation,
-                pcd_to_moveit_octomap, orchestrator),
-        )),
-        gazebo,
-        robot_state_publisher,
-        bridge,
-        spawn_robot,
+        DeclareLaunchArgument(
+            "default_planning_pipeline", default_value="ompl_stomp",
+            description="Default pipeline ID for MoveGroup/RViz/orchestrator; auto-select OMPL or the first entry",
+        ),
+        DeclareLaunchArgument(
+            "planning_config_dir", default_value=os.path.join(moveit_share, "config"),
+            description="Directory containing per-planner <name>_planning.yaml presets",
+        ),
+        OpaqueFunction(function=_launch_setup),
     ])
