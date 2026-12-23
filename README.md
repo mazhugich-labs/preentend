@@ -60,9 +60,23 @@ ros2 launch preentend_bringup preentend.launch.py rviz:=false control_panel:=fal
 # Enable Gazebo's GUI (the default is headless).
 ros2 launch preentend_bringup preentend.launch.py gz_args:="-r -v 3"
 
+# Compose a CHOMP → STOMP chain and use it for scan motions.
+ros2 launch preentend_bringup preentend.launch.py planning_pipelines:="chomp+stomp"
+
+# Offer several pipelines and explicitly choose the default.
+ros2 launch preentend_bringup preentend.launch.py \
+  planning_pipelines:="ompl,chomp+stomp" default_planning_pipeline:=chomp_stomp
+
 # List all launch arguments.
 ros2 launch preentend_bringup preentend.launch.py --show-args
 ```
+
+Chain stages run left to right; `chomp+stomp` becomes pipeline ID
+`chomp_stomp`. Use `alias=chomp+stomp` to name a chain. MoveGroup, RViz, and the
+orchestrator share the selected default. The current supported seed consumers
+are STOMP after CHOMP or OMPL; downstream CHOMP/OMPL are rejected. See the
+[bringup pipeline guide](ros2_ws/src/preentend_bringup/README.md#planning-pipelines-and-planner-chains)
+for custom presets, adapter order, and version-specific limits.
 
 ### Scan workflow and controls
 

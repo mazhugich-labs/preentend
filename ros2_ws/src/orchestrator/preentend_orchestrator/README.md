@@ -21,6 +21,18 @@ to omit all three processes. With simulation/perception already running:
 ros2 launch preentend_orchestrator orchestrator.launch.py gui:=true
 ```
 
+Bringup's `planning_pipelines` / `default_planning_pipeline` arguments compose
+and select a pipeline for MoveGroup, RViz, and this orchestrator. For example,
+`planning_pipelines:="chomp+stomp"` uses the CHOMP → STOMP chain for scan motions.
+Bringup forwards the selected pipeline ID as `planning_pipeline`, overriding
+that field in `orchestrator_config`. With standalone orchestrator launch, the
+argument defaults to empty and preserves the config file's selection; explicitly
+set `planning_pipeline:=chomp_stomp` to override it. The selected pipeline must
+already be loaded by MoveGroup. Chain stages can each consume their planning
+time budget; allow sufficient motion/cancellation deadlines. The installed
+CHOMP plugin cannot promptly interrupt an in-progress optimization, so Stop can
+remain pending until CHOMP finishes.
+
 The panel needs the container's existing X11/display access, like RViz. Its Qt
 dependency is `python_qt_binding` (already provided by Jazzy desktop). The
 orchestrator uses wall time so Stop, cancellation and service deadlines still
