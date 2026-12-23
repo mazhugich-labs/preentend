@@ -118,6 +118,17 @@ Segmentation is available for explicit calls; the scan behavior tree still
 finishes after reconstruction and OctoMap loading. See the perception README
 for clipping and configuration details.
 
+Bringup starts `prepare_trajectory_planning_service` from `preentend_planning`.
+Call `/prepare_trajectory_planning` with
+`preentend_planning/srv/PrepareTrajectoryPlanning` (`job_id`, `scan_id`) after
+reconstruction to obtain an upright oriented box and its longitudinal
+left/right separating plane directly in the response. It reads `mesh.ply`,
+preserves the source, and does not change the planning scene. Configure its
+jobs folder, frame fallback, and up/side directions through
+`planning_preparation_config:=/path/to/trajectory_planning_preparation.yaml`.
+The scan tree does not yet invoke this step. See the
+[planning guide](../preentend_planning/README.md) for geometry conventions.
+
 Bringup starts `pcd_to_moveit_octomap_service` to load a scan's `fused.pcd` as
 MoveIt's world OctoMap. Call `/pcd_to_moveit_octomap/add` with
 `preentend_perception/srv/AddPcdToMoveitOctomap` and `job_id`/`scan_id`.

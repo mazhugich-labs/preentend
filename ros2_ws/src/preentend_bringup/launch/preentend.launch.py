@@ -40,6 +40,7 @@ def _launch_setup(context):
     gazebo_share = get_package_share_directory("preentend_gazebo")
     moveit_share = get_package_share_directory("preentend_moveit_config")
     perception_share = get_package_share_directory("preentend_perception")
+    planning_share = get_package_share_directory("preentend_planning")
     ros_gz_share = get_package_share_directory("ros_gz_sim")
     orchestrator_share = get_package_share_directory("preentend_orchestrator")
     car_share = get_package_share_directory("car_descriptions")
@@ -183,6 +184,14 @@ def _launch_setup(context):
         ),
         launch_arguments={"mesh_segmentation_config": LaunchConfiguration("mesh_segmentation_config")}.items(),
     )
+    planning_preparation = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            os.path.join(planning_share, "launch", "prepare_trajectory_planning_service.launch.py")
+        ),
+        launch_arguments={
+            "planning_preparation_config": LaunchConfiguration("planning_preparation_config"),
+        }.items(),
+    )
     pcd_to_moveit_octomap = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(perception_share, "launch", "pcd_to_moveit_octomap_service.launch.py")
@@ -238,6 +247,7 @@ def _launch_setup(context):
             on_exit=_start_after_success(
                 move_group, rviz, point_cloud_filters, update_planning_scene,
                 capture_point_clouds, fuse_point_clouds, surface_reconstruction, mesh_segmentation,
+                planning_preparation,
                 pcd_to_moveit_octomap, orchestrator),
         )),
         gazebo,
@@ -251,6 +261,7 @@ def generate_launch_description():
     gazebo_share = get_package_share_directory("preentend_gazebo")
     moveit_share = get_package_share_directory("preentend_moveit_config")
     perception_share = get_package_share_directory("preentend_perception")
+    planning_share = get_package_share_directory("preentend_planning")
     orchestrator_share = get_package_share_directory("preentend_orchestrator")
     return LaunchDescription([
         DeclareLaunchArgument(
@@ -288,12 +299,17 @@ def generate_launch_description():
             description="Longitudinal mesh split, storage, and robot side assignment",
         ),
         DeclareLaunchArgument(
+            "planning_preparation_config",
+            default_value=os.path.join(planning_share, "config", "trajectory_planning_preparation.yaml"),
+            description="Planning preparation jobs folder, mesh frame, and bounding-box axis settings",
+        ),
+        DeclareLaunchArgument(
             "pcd_octomap_config",
             default_value=os.path.join(perception_share, "config", "pcd_to_moveit_octomap.yaml"),
             description="PCD-to-MoveIt OctoMap jobs folder, frame, resolution and service settings",
         ),
         DeclareLaunchArgument(
-            "planning_pipelines", default_value="ompl,ompl+stomp",
+            "planning_pipelines", default_value="ompl,stomp,ompl+stomp",
             description="Comma-separated [alias=]planner[+planner] pipelines, e.g. ompl,chomp+stomp",
         ),
         DeclareLaunchArgument(

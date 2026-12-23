@@ -1,0 +1,19 @@
+string job_id
+string scan_id
+---
+bool status
+string message
+# Geometry is expressed in this frame, without applying TF.
+# Stamp is the computation time, not the original scan acquisition time.
+std_msgs/Header header
+# Box local X = longitudinal, Y = toward robot 1, Z = configured up direction.
+# Pose is the box center and orientation in header.frame_id.
+geometry_msgs/Pose bbox_pose
+# Full extents in meters: X length, Y width, Z height (not half extents).
+geometry_msgs/Vector3 bbox_size
+# The plane passes through the box center, containing its X and Z axes.
+# Positive signed distance is the robot 1 half; negative is robot 2.
+geometry_msgs/Point plane_origin
+geometry_msgs/Vector3 plane_normal
+# Unit normal n and offset d satisfy n.dot(point) + d = 0.
+float64 plane_offset

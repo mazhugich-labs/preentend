@@ -201,6 +201,28 @@ the +Y-facing half and robot 2 the opposite half. Crossing triangles are
 clipped, leaving an open seam without caps. The input should contain only the
 car; ambiguous longitudinal directions are rejected.
 
+### Trajectory planning preparation
+
+Bringup also starts `/prepare_trajectory_planning` from `preentend_planning`:
+
+```bash
+ros2 service call /prepare_trajectory_planning \
+  preentend_planning/srv/PrepareTrajectoryPlanning \
+  "{job_id: job_1, scan_id: scan_manual}"
+```
+
+It reads the scan's `mesh.ply` and returns `status`, `message`, a frame header,
+`bbox_pose`, `bbox_size`, `plane_origin`, `plane_normal`, and `plane_offset`.
+The upright oriented box's local XYZ axes are length, width toward robot 1,
+and up. Its full dimensions are in meters. The separating plane passes through
+the box center along its length/height axes, splitting left/right halves;
+its unit normal points toward robot 1 and satisfies `n.dot(point) + offset = 0`.
+Surface-area-weighted PCA handles yaw and uneven triangulation. No mesh files
+or scene objects are changed. This step is available for explicit calls and
+is not yet part of the behavior tree. See the
+[planning guide](ros2_ws/src/preentend_planning/README.md) for the response and
+axis/frame conventions.
+
 ### Files and topics
 
 The bundled storage root is `/home/ros2_ws/jobs` (`ros2_ws/jobs` on the host).
@@ -238,6 +260,7 @@ Bringup accepts the following config overrides:
 | `fuse_config` | [fuse_point_clouds.yaml](ros2_ws/src/perception/preentend_perception/config/fuse_point_clouds.yaml) | Jobs folder, voxel leaf size (bundled `0.025` m) |
 | `surface_reconstruction_config` | [surface_reconstruction.yaml](ros2_ws/src/perception/preentend_perception/config/surface_reconstruction.yaml) | Morphology, SDF, smoothing, meshing, storage |
 | `mesh_segmentation_config` | [mesh_segmentation.yaml](ros2_ws/src/perception/preentend_perception/config/mesh_segmentation.yaml) | Input mesh, up direction, robot side assignment |
+| `planning_preparation_config` | [trajectory_planning_preparation.yaml](ros2_ws/src/preentend_planning/config/trajectory_planning_preparation.yaml) | Jobs folder, fallback frame, box up/side directions |
 | `pcd_octomap_config` | [pcd_to_moveit_octomap.yaml](ros2_ws/src/perception/preentend_perception/config/pcd_to_moveit_octomap.yaml) | Jobs folder, frame fallback, OctoMap resolution |
 | `orchestrator_config` | [orchestrator.yaml](ros2_ws/src/orchestrator/preentend_orchestrator/config/orchestrator.yaml) | Endpoints, planning group, motion settings, deadlines |
 | `cars_config` | [cars.yaml](ros2_ws/src/orchestrator/preentend_orchestrator/config/cars.yaml) | Gazebo world, car pose, entity name |
@@ -260,6 +283,9 @@ and standalone launches.
 
 ## TODO: trajectory planning and execution
 
+- [x] Expose the reconstructed mesh's oriented box and longitudinal separating
+  plane through a planning-preparation service.
+- [ ] Call planning preparation from the behavior tree after reconstruction.
 - [ ] Integrate mesh segmentation into the behavior tree after reconstruction.
 - [ ] Save the separating plane, car axes, bounds, and frame as structured scan
   metadata for consistent planning, mirroring, and scene updates.

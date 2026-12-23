@@ -60,6 +60,9 @@ def test_movegroup_rviz_orchestrator_share_selected_pipeline(monkeypatch, spec, 
         assert move_group['chomp']['ridge_factor'] == .01
     orchestrator = next(item for item in includes if 'planning_pipeline' in item)
     assert orchestrator['planning_pipeline'] == expected
+    preparation = next(item for item in includes if 'planning_preparation_config' in item)
+    assert preparation['planning_preparation_config'].perform(context) == context.launch_configurations[
+        'planning_preparation_config']
 
 
 def test_invalid_chain_fails_before_creating_processes(monkeypatch):

@@ -11,9 +11,9 @@ response_adapters:
   - default_planning_response_adapters/DisplayMotionPath
 
 totg:
-  path_tolerance: 0.0001
+  path_tolerance: 0.01
   resample_dt: 0.02
-  min_angle_change: 0.00001
+  min_angle_change: 0.001
 
 # MoveIt 2 STOMP uses one set of parameters for all requested planning groups.
 # delta_t controls the optimization cost; the response adapter assigns final timing.

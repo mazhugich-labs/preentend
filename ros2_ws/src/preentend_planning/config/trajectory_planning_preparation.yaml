@@ -1,0 +1,12 @@
+prepare_trajectory_planning_service:
+  ros__parameters:
+    jobs_folder: /home/ros2_ws/jobs
+    # Fallback only when mesh.ply has no 'comment frame_id:' entry. No TF is applied.
+    mesh_frame: base_link
+    # Upright OBB: local Z follows this direction, with yaw estimated from surface PCA.
+    up_direction: [0.0, 0.0, 1.0]
+    # Box Y and the separating-plane normal point toward robot 1.
+    robot_1_side_direction: [0.0, 1.0, 0.0]
+    # Minimum ratio of horizontal principal standard deviations.
+    minimum_axis_ratio: 1.1
+    minimum_box_extent: 1.0e-6
