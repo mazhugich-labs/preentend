@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Qt desktop panel; all ROS requests stay asynchronous on the Qt event loop."""
+import math
+from pathlib import Path
 import sys
+from car_descriptions.placement import Placement, import_car
 from datetime import datetime
 
 import rclpy
@@ -9,7 +12,7 @@ from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy
 from python_qt_binding.QtCore import QTimer
 from python_qt_binding.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QGroupBox,
-    QComboBox, QPushButton, QLineEdit, QLabel, QPlainTextEdit,
+    QComboBox, QPushButton, QLineEdit, QLabel, QPlainTextEdit, QFileDialog, QInputDialog, QMessageBox,
 )
 from std_srvs.srv import Trigger
 from preentend_orchestrator.srv import StartScan, ListCars, SpawnCar
@@ -28,7 +31,7 @@ class ControlPanel(QWidget):
         self.car_available = False
         self.last_status_time = None
         self.setWindowTitle('Preentend control panel')
-        self.resize(620, 480)
+        self.resize(740, 715)
         layout = QVBoxLayout(self)
 
         cars = QGroupBox('Car management')
@@ -38,9 +41,16 @@ class ControlPanel(QWidget):
         self.spawn = QPushButton('Spawn')
         self.delete = QPushButton('Delete')
         buttons.addWidget(self.car, 1)
+        self.upload = QPushButton('Import STL / OBJ…')
+        self.upload.clicked.connect(self.import_model)
+        self.imported = None
+        buttons.addWidget(self.upload)
         buttons.addWidget(self.spawn)
         buttons.addWidget(self.delete)
         car_layout.addLayout(buttons)
+        self.placement = Placement()
+        self.car.currentTextChanged.connect(self.placement.select)
+        car_layout.addWidget(self.placement)
         self.car_label = QLabel('Connecting to car manager…')
         car_layout.addWidget(self.car_label)
         layout.addWidget(cars)
@@ -86,7 +96,7 @@ class ControlPanel(QWidget):
         self.stop_resume.clicked.connect(lambda: self.request(
             'resume' if self.status and self.status.can_resume else 'stop', Trigger.Request()))
         self.reset.clicked.connect(lambda: self.request('reset', Trigger.Request()))
-        self.spawn.clicked.connect(lambda: self.request('spawn', SpawnCar.Request(car=self.car.currentText())))
+        self.spawn.clicked.connect(self.spawn_model)
         self.delete.clicked.connect(lambda: self.request('delete', Trigger.Request()))
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
@@ -96,6 +106,32 @@ class ControlPanel(QWidget):
         self.car_timer.start(2000)
         self.update_buttons()
         self.refresh_cars()
+
+    def import_model(self):
+        path, _ = QFileDialog.getOpenFileName(self, 'Import vehicle (Z up)', '/home/ros2_ws',
+                                              'Vehicle meshes (*.stl *.STL *.obj *.OBJ)')
+        if not path:
+            return
+        units, ok = QInputDialog.getItem(self, 'Vehicle dimensions', 'Source units (Z up)',
+                                          ['metres', 'centimetres', 'millimetres'], 0, False)
+        if ok:
+            try:
+                self.imported = import_car(Path(path), {'metres': 1., 'centimetres': .01,
+                                                        'millimetres': .001}[units])
+                self.refresh_cars()
+            except (OSError, ValueError, ImportError) as error:
+                QMessageBox.warning(self, 'Import failed', str(error))
+
+    def spawn_model(self):
+        if self.placement.size_m and self.placement.outside():
+            if QMessageBox.warning(self, 'Outside scan volume',
+                                   'Part of this car lies outside the scan volume. The scan may be incomplete '
+                                   'and the fixed scan boundaries may not protect it. Spawn anyway?',
+                                   QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                return
+        x, y, angle = self.placement.pose()
+        self.request('spawn', SpawnCar.Request(car=self.car.currentText(), x=x, y=y,
+                                               yaw=math.radians(angle), scale=self.placement.factor.value()))
 
     @staticmethod
     def new_scan_id():
@@ -154,11 +190,18 @@ class ControlPanel(QWidget):
                 if name == 'cars':
                     selected = self.car.currentText()
                     if [self.car.itemText(i) for i in range(self.car.count())] != list(response.cars):
+                        self.car.blockSignals(True)
                         self.car.clear()
                         self.car.addItems(response.cars)
                         index = self.car.findText(selected)
                         if index >= 0:
                             self.car.setCurrentIndex(index)
+                        self.car.blockSignals(False)
+                        if selected != self.car.currentText():
+                            self.placement.select(self.car.currentText())
+                    if self.imported and self.imported in response.cars:
+                        self.car.setCurrentText(self.imported)
+                        self.imported = None
                     self.car_available = response.status
                     self.car_present = bool(response.spawned_car)
                     self.car_label.setText(response.message)
@@ -190,6 +233,8 @@ class ControlPanel(QWidget):
                               and self.car.count() > 0)
         self.delete.setEnabled(editable and self.car_available and self.car_present and not car_busy)
         self.car.setEnabled(editable and not self.car_present and not car_busy)
+        self.upload.setEnabled(self.car.isEnabled())
+        self.placement.setEnabled(self.spawn.isEnabled())
 
 
 def main():

@@ -39,7 +39,7 @@ ament_target_dependencies(orchestrator rclcpp rcl_interfaces std_srvs ament_inde
 target_link_libraries(orchestrator orchestrator_bt_nodes "${typesupport}")
 add_executable(car_manager src/car_manager.cpp)
 ament_target_dependencies(car_manager rclcpp rcl_interfaces std_srvs ament_index_cpp tf2 tf2_ros)
-target_link_libraries(car_manager "${typesupport}" gz-transport13::core gz-msgs10::core)
+target_link_libraries(car_manager tinyxml2::tinyxml2 "${typesupport}" gz-transport13::core gz-msgs10::core)
 foreach(target orchestrator_bt_nodes orchestrator car_manager)
   target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
 endforeach()

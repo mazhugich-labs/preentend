@@ -66,8 +66,27 @@ ros2 launch preentend_bringup preentend.launch.py --show-args
 
 ### Scan workflow and controls
 
-In the panel, choose a car, press **Spawn**, enter the job/scan IDs, and press
-**Start**. Only one car can be spawned at a time. The scan runs:
+Choose a car in the panel. Drag the top view to move the car and scroll to
+rotate it. The numeric fields set X and Y in metres and yaw in degrees
+(counterclockwise). **Scale** multiplies all three dimensions before Spawn
+(0.05–10, step 0.05). For example, 1.50 enlarges a 2.93 m vehicle to about
+4.40 m. Selecting another model resets Scale to 1.00. The drawing represents the model bounds, with the marked
+end pointing along model +X. Some models face the opposite way.
+The dashed rectangle shows the default 5 × 2.5 m scan area in `base_link`.
+Orange indicates that the bounds exceed the default scan volume (height 2.5 m).
+The scan planes and cropping box stay fixed. A warning does not check robot clearance.
+
+To add a vehicle, copy a Z-up **STL** or **OBJ** into `ros2_ws/` on the host.
+Click **Import STL / OBJ…**, select it under `/home/ros2_ws`, and choose the
+source units. The importer centres the geometry, places its lowest point on
+the floor and aligns the longer horizontal axis with X. It saves a new STL
+under `ros2_ws/cars/` without textures or materials. This directory persists
+across restarts and is ignored by Git. Like the stock cars, imports are static
+visuals for depth cameras without a physical collision body.
+
+Press **Spawn**, enter the job/scan IDs and press **Start**. To reposition
+a spawned car, use **Delete**, adjust the preview and spawn it again.
+Only one car can be spawned at a time. The scan runs:
 
 1. Apply `scan_config` collision boundaries.
 2. Move the combined robot group through SRDF states `viewpoint1`–`viewpoint4`,
@@ -95,7 +114,7 @@ The same controls are available without the panel:
 ```bash
 ros2 service call /orchestrator/cars/list preentend_orchestrator/srv/ListCars '{}'
 ros2 service call /orchestrator/cars/spawn preentend_orchestrator/srv/SpawnCar \
-  "{car: car_008}"
+  "{car: car_008, x: 0.1, y: -0.05, yaw: 0.05, scale: 1.0}"  # metres, yaw in radians
 ros2 service call /orchestrator/start preentend_orchestrator/srv/StartScan \
   "{job_id: job_1, scan_id: scan_001}"
 ros2 service call /orchestrator/stop std_srvs/srv/Trigger '{}'
