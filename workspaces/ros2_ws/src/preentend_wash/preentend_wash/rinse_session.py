@@ -1,5 +1,6 @@
 """Developer-facing rinse workflow with one application node."""
 import json
+import os
 from pathlib import Path
 from signal import SIGINT, SIGTERM, signal
 from threading import Event, Lock, Thread
@@ -31,6 +32,7 @@ from .rinse_reach import call
 from .reference_data import write_json
 from .rinse_playback import Playback, motion_from_document
 from .rinse_speed import FULL_SPEED, SPEED_QOS, SPEED_TOPIC, speed_control, speed_percent
+from .rinse_speed import DEFAULT_SIDE_MODE, SIDE_MODES, side_mode_control
 from .rinse_visuals import (GazeboSpray, SprayPreview, SprayProjection, frame_marker,
                             orientation_marks, program_targets, xyz)
 from .scan_collision import install
@@ -59,6 +61,8 @@ class RinseSession(Node):
             raise ValueError("Укажите один файл маршрута через plan_file или motion_file")
         self.route_file = Path(plan_file or motion_file or self.prepared / "rinse_plan.json")
         self.joint_route = bool(motion_file)
+        self.transfer_group = self.declare_parameter("transfer_group", "rinse_arms").value
+        self.side_mode = self.declare_parameter("side_mode", DEFAULT_SIDE_MODE).value
         if not self.route_file.is_file():
             raise ValueError(f"Не найден файл маршрута {self.route_file}")
         self.drive_speed = speed_percent(self.declare_parameter("speed_percent", FULL_SPEED).value)
@@ -72,6 +76,7 @@ class RinseSession(Node):
         self.lock = Lock()
         self.stopped = Event()
         self.worker = None
+        self.session_id = os.environ.get("PREENTEND_RINSE_ID", "")
         self.state = ("ready", 0, "Готово к запуску")
         self.last_feedback = 0.
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -102,7 +107,7 @@ class RinseSession(Node):
     def update(self, state, percent, detail):
         self.state = (state, percent, detail)
         self.status_pub.publish(String(data=json.dumps(dict(
-            state=state, percent=percent, detail=detail), ensure_ascii=False)))
+            session_id=self.session_id, state=state, percent=percent, detail=detail), ensure_ascii=False)))
 
     def on_speed(self, message):
         try:
@@ -112,6 +117,9 @@ class RinseSession(Node):
 
     def launch_cycle(self):
         with self.lock:
+            # One cycle per automatic session, even after a late duplicate RPC.
+            if self.session_id and self.worker is not None:
+                return False
             if self.worker is not None and self.worker.is_alive():
                 return False
             self.stopped.clear()
@@ -128,7 +136,7 @@ class RinseSession(Node):
             return True
 
     def on_start(self, _, response):
-        response.success = self.launch_cycle()
+        response.success = self.launch_cycle() or bool(self.session_id and self.worker is not None)
         response.message = self.state[2]
         return response
 
@@ -168,10 +176,12 @@ class RinseSession(Node):
         self.publish_tcp_plan(arms)
         self.layers["diagnostics"].publish(defects(data))
         self.update("planning", 0, "MoveIt проверяет рабочие полосы и переходы")
-        install(self, self.prepared, call)
+        planes = install(self, self.prepared, call)
         # Fix the nominal profile independently of the operator's execution override.
         snake = any(stroke.surface in SNAKE_SURFACES for stroke in arms[0].strokes)
-        planner = Planner(self, speed_factor=16. if snake else 4.)
+        planner = Planner(self, speed_factor=16. if snake else 4., transfer_group=self.transfer_group,
+                          side_mode=self.side_mode, planes=planes)
+        self.get_logger().info(f"Режим боковин — {SIDE_MODES[self.side_mode]}")
         try:
             planner.run(arms, self.plan_progress)
         except PassPlanningError as error:
@@ -291,7 +301,9 @@ def show_panel(session, exit_requested=None):
     from PyQt5.QtCore import QTimer
     from PyQt5.QtWidgets import QApplication, QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget
 
-    app = QApplication([])
+    from PyQt5 import sip
+
+    app = QApplication.instance() or QApplication([])
     widget = QWidget()
     widget.setWindowTitle("Роботизированный смыв")
     widget.setMinimumWidth(440)
@@ -303,9 +315,17 @@ def show_panel(session, exit_requested=None):
     stop = QPushButton("Остановить")
     exit_button = QPushButton("Выход")
     speed, speed_publisher = speed_control(session, session.drive_speed)
-    for item in (status, bar, speed, start, stop, exit_button):
+    mode = side_mode_control(session.side_mode)
+    mode.setVisible(not session.joint_route and session.route_file.name == "rinse_snake.json")
+    mode.currentIndexChanged.connect(lambda _: setattr(session, "side_mode", mode.currentData()))
+    for item in (status, bar, speed, mode, start, stop, exit_button):
         layout.addWidget(item)
-    start.clicked.connect(session.launch_cycle)
+
+    def begin():
+        mode.setEnabled(False)
+        session.launch_cycle()
+
+    start.clicked.connect(begin)
     stop.clicked.connect(session.stop_cycle)
     exit_button.clicked.connect(widget.close)
 
@@ -319,6 +339,7 @@ def show_panel(session, exit_requested=None):
         bar.setValue(value)
         bar.setFormat(("Планирование" if state == "planning" else "Маршрут") + " · %p%")
         start.setEnabled(not active)
+        mode.setEnabled(not active)
         stop.setEnabled(active and not session.stopped.is_set())
 
     timer = QTimer(widget)
@@ -329,6 +350,7 @@ def show_panel(session, exit_requested=None):
     try:
         return app.exec()
     finally:
+        sip.delete(widget)
         session.destroy_publisher(speed_publisher)
 
 

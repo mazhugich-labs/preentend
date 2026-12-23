@@ -13,8 +13,9 @@ DOMAIN ?= 42
 RATE ?= 1.0
 REGENERATE ?= 0
 SNAKE ?= 1
+SIDE_MODE ?= egor_v2
 SPEED ?= 100
-export SCAN CAR GUI AUTO DOMAIN RATE REGENERATE SPEED
+export SCAN CAR GUI AUTO DOMAIN RATE REGENERATE SPEED SIDE_MODE
 
 .PHONY: wash
 wash:
@@ -24,7 +25,7 @@ wash:
 	docker compose exec $$tty_flag ros2 bash tools/wash_demo.sh \
 	    --scan "$$SCAN" --car "$$CAR" --gui "$$GUI" --domain "$$DOMAIN" --rate "$$RATE" \
 	    $(if $(filter 1,$(AUTO)),--auto) $(if $(filter 1,$(REGENERATE)),--regenerate) \
-	    $(if $(filter 1,$(SNAKE)),--snake) --speed-percent "$$SPEED"
+	    $(if $(filter 1,$(SNAKE)),--snake) --speed-percent "$$SPEED" --side-mode "$$SIDE_MODE"
 
 ros2-up:
 	@xhost local:; \

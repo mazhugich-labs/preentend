@@ -160,3 +160,35 @@ def test_planner_can_still_build_a_saved_cloud(tmp_path, monkeypatch):
 
     missing = tmp_path / "missing.ply"
     assert planner_main(["--ros-args", "-p", f"scan_file:={missing}"]) == 1
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_joint_line_checks_between_stations_before_dispatch(blocked):
+    from concurrent.futures import Future
+    node = Mock(controllers=["left", "right"], _cancel=Event())
+    node.config = dict(velocity_scaling=1., acceleration_scaling=1.)
+    node._joint_names = scan_console.ScanNode._joint_names
+    node._home_waypoints.return_value = [dict(robot=s, joints=[0.] * 7) for s in node.controllers]
+    targets = [dict(robot=s, joints=[.04 * sign] + [0.] * 6)
+               for s, sign in zip(node.controllers, (1, -1))]
+    samples = []
+
+    def check(request):
+        joints = request.robot_state.joint_state.position
+        assert joints[0] == -joints[7]
+        samples.append(joints[0])
+        future = Future()
+        future.set_result(SimpleNamespace(valid=not (blocked and joints[0] == .02), contacts=[]))
+        return future
+
+    node.valid_client.call_async.side_effect = check
+    if blocked:
+        with pytest.raises(RuntimeError, match="50.0%"):
+            scan_console.ScanNode._move_goal(node, targets)
+        node.move_client.send_goal_async.assert_not_called()
+    else:
+        goal = scan_console.ScanNode._move_goal(node, targets)
+        points = goal.trajectory.joint_trajectory.points
+        np.testing.assert_allclose(samples, np.linspace(0., .04, 5))
+        np.testing.assert_allclose(points[-1].positions, targets[0]["joints"] + targets[1]["joints"])
+        assert not any(points[0].velocities) and not any(points[-1].velocities)

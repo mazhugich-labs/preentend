@@ -19,7 +19,7 @@ from rclpy.signals import SignalHandlerOptions
 from std_msgs.msg import String
 from std_srvs.srv import Trigger
 
-from preentend_wash.rinse_speed import FULL_SPEED, speed_percent
+from preentend_wash.rinse_speed import DEFAULT_SIDE_MODE, FULL_SPEED, SIDE_MODES, speed_percent
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -109,20 +109,27 @@ def launch(package, filename, *options, shared=False):
             process.wait(timeout=2.)
 
 
-def stop_scene(process, env):
-    try:
-        reply = subprocess.run(
-            ["gz", "service", "-s", "/server_control", "--reqtype", "gz.msgs.ServerControl",
-             "--reptype", "gz.msgs.Boolean", "--timeout", "1000", "--req", "stop: true"],
-            env=env, capture_output=True, text=True, timeout=2.)
-        if reply.returncode == 0 and "data: true" in reply.stdout:
-            process.wait(timeout=3.)
+def stop_scene(process, env, processes=Path("/proc")):
+    # ROS launch may own a shell wrapper. Signal the actual simulator first,
+    # letting on_exit_shutdown stop the rest after Gazebo has left its run loop.
+    sent = False
+    for pid in scene_children(env["PREENTEND_WASH_SCENE"], processes):
+        try:
+            command = (processes / str(pid) / "cmdline").read_bytes().replace(b"\0", b" ")
+            if command.startswith((b"gz sim ", b"gz sim-")):
+                os.kill(pid, signal.SIGINT)
+                sent = True
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            continue
+    if sent:
+        try:
+            process.wait(timeout=12.)
             return
-    except (OSError, subprocess.TimeoutExpired):
-        pass
+        except subprocess.TimeoutExpired:
+            pass
     process.send_signal(signal.SIGINT)
     try:
-        process.wait(timeout=3.)
+        process.wait(timeout=12.)
     except subprocess.TimeoutExpired:
         # launch() will terminate the process group and any detached children.
         pass
@@ -182,6 +189,36 @@ def prepare_plan(folder, regenerate, *, snake=False, run_command=None):
     return plan
 
 
+def start_rinse(client, status, wait_until, session_id):
+    """Retry only within a single-use automatic session, never across launches."""
+    def acknowledged():
+        return status.get("session_id") == session_id and status.get("state") in {
+            "planning", "running", "done", "stopped", "error"}
+
+    for attempt in range(3):
+        if acknowledged():
+            return
+        future = client.call_async(Trigger.Request())
+        try:
+            wait_until(lambda: acknowledged() or future.done(), 10.)
+        except TimeoutError:
+            if acknowledged():
+                return
+            if attempt == 2:
+                raise TimeoutError("Нет подтверждения /rinse/start и статуса цикла после трёх запросов")
+            print("Нет подтверждения /rinse/start, повтор запроса в текущей сессии", flush=True)
+            continue
+        finally:
+            if not future.done():
+                client.remove_pending_request(future)
+        if acknowledged():
+            return
+        response = future.result()
+        if not response.success:
+            raise RuntimeError(response.message)
+        return
+
+
 def auto_rinse(node, process, *, report=None, checkpoint=lambda: None):
     with messages(node, "/rinse/status") as status:
         client = node.create_client(Trigger, "/rinse/start")
@@ -193,20 +230,23 @@ def auto_rinse(node, process, *, report=None, checkpoint=lambda: None):
                 return condition()
             wait_for(node, process, checked, timeout)
 
+        session_id = os.environ["PREENTEND_RINSE_ID"]
+
+        def current():
+            return status.get("session_id") == session_id
+
         def finished():
+            if not current():
+                return False
             if report and status:
                 report(status["detail"])
             return status.get("state") in {"done", "stopped", "error"}
 
         try:
-            wait_until(lambda: client.service_is_ready()
-                     and all(controller.server_is_ready() for controller in controllers), 90.)
-            request = client.call_async(Trigger.Request())
-            wait_until(request.done, 10.)
-            response = request.result()
-            if not response.success:
-                raise RuntimeError(response.message)
-            wait_until(lambda: status.get("state") == "running" or finished(), 1800.)
+            wait_until(lambda: current() and client.service_is_ready()
+                       and all(controller.server_is_ready() for controller in controllers), 90.)
+            start_rinse(client, status, wait_until, session_id)
+            wait_until(lambda: (current() and status.get("state") == "running") or finished(), 1800.)
             wait_until(finished, float("inf"))
             print(status["detail"], flush=True)
             return int(status["state"] != "done")
@@ -241,13 +281,18 @@ def fresh_rinse(node, args):
 
 def run(node, args):
     folder = saved_scan(args.scan)
+    # "latest" also falls back to a fresh scan on an empty workspace.
+    if folder is None or args.auto:
+        os.environ["PREENTEND_RINSE_ID"] = uuid4().hex
+    else:
+        os.environ.pop("PREENTEND_RINSE_ID", None)
     if folder is None:
         return fresh_rinse(node, args)
     print(f"Скан: {folder}", flush=True)
     plan = prepare_plan(folder, args.regenerate, snake=args.snake)
     with launch("preentend_wash", "rinse.launch.py", f"prepared_dir:={folder}",
                 f"gui:={args.gui}", f"real_time_factor:={args.rate}", f"plan_file:={plan}",
-                f"speed_percent:={args.speed_percent}") as process:
+                f"speed_percent:={args.speed_percent}", f"side_mode:={args.side_mode}") as process:
         if args.auto:
             return auto_rinse(node, process)
         if args.gui == "true":
@@ -268,6 +313,7 @@ def main():
     parser.add_argument("--speed-percent", type=speed_percent, default=FULL_SPEED,
                         help="Initial drive speed percentage")
     parser.add_argument("--auto", action="store_true")
+    parser.add_argument("--side-mode", choices=SIDE_MODES, default=DEFAULT_SIDE_MODE)
     parser.add_argument("--regenerate", action="store_true")
     parser.add_argument("--snake", action="store_true", help="Use the experimental continuous rinse route")
     args = parser.parse_args()

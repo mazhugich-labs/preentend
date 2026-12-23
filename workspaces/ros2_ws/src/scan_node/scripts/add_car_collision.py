@@ -29,7 +29,7 @@ def main():
 
     box = SolidPrimitive()
     box.type = SolidPrimitive.BOX
-    box.dimensions = [4.7, 2.05, 1.56]
+    box.dimensions = [v + .40 for v in (4.7, 2.05, 1.56)]
     car.primitives.append(box)
 
     pose = Pose()

@@ -2,7 +2,7 @@ from contextlib import nullcontext
 import os
 from pathlib import Path
 import signal
-from subprocess import PIPE, CompletedProcess, Popen
+from subprocess import PIPE, Popen, TimeoutExpired
 import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -104,16 +104,18 @@ class WashDemoTest(unittest.TestCase):
 
     def test_drive_speed_is_independent_of_route_style(self):
         folder = self.scan("scan_saved")
-        args = SimpleNamespace(scan=str(folder), snake=True, regenerate=False,
+        args = SimpleNamespace(scan=str(folder), snake=True, regenerate=False, side_mode="david_v1",
                                speed_percent=50, gui="true", rate=1., auto=False)
         process = Mock()
         with patch.object(wash_demo, "prepare_plan", return_value=folder / "rinse_snake.json"):
             with patch.object(wash_demo, "launch", return_value=nullcontext(process)) as launch:
                 wash_demo.run(None, args)
                 self.assertIn("speed_percent:=50", launch.call_args.args)
+                self.assertIn("side_mode:=david_v1", launch.call_args.args)
                 args.snake = False
                 wash_demo.run(None, args)
                 self.assertIn("speed_percent:=50", launch.call_args.args)
+                self.assertIn("side_mode:=david_v1", launch.call_args.args)
 
     def test_experimental_snake_rebuilds_an_old_cached_plan(self):
         from preentend_trajectory_planner.rinse_plan import ROUTE_REVISION
@@ -155,21 +157,71 @@ class WashDemoTest(unittest.TestCase):
                 if process.poll() is None:
                     process.kill()
 
-    def test_scene_stops_gazebo_before_the_ros_launcher(self):
-        process = Mock()
-        env = {"GZ_PARTITION": "the-scan"}
-        with patch.object(wash_demo.subprocess, "run",
-                          return_value=CompletedProcess([], 0, stdout="data: true")) as run:
-            wash_demo.stop_scene(process, env)
-        self.assertIn("/server_control", run.call_args.args[0])
-        self.assertEqual(run.call_args.kwargs["env"], env)
-        process.wait.assert_called_once_with(timeout=3.)
-        process.send_signal.assert_not_called()
-
-    def test_scene_uses_interrupt_when_gazebo_cannot_stop_itself(self):
-        for code, reply in ((1, "data: true"), (0, "data: false")):
+    def test_scene_shutdown_goes_through_launch(self):
+        for timeout in (None, TimeoutExpired("ros2", 12)):
             process = Mock()
-            with patch.object(wash_demo.subprocess, "run", return_value=CompletedProcess([], code, stdout=reply)):
-                wash_demo.stop_scene(process, {})
+            process.wait.side_effect = timeout
+            with patch.object(wash_demo.subprocess, "run") as run:
+                wash_demo.stop_scene(process, {"PREENTEND_WASH_SCENE": "test"}, self.root)
+            run.assert_not_called()
             process.send_signal.assert_called_once_with(signal.SIGINT)
-            process.wait.assert_called_once_with(timeout=3.)
+            process.wait.assert_called_once_with(timeout=12.)
+
+    def test_status_confirms_start_even_when_reply_is_lost(self):
+        client = Mock()
+        future = client.call_async.return_value
+        future.done.return_value = False
+        status = dict(session_id="previous", state="done")
+
+        def wait(condition, timeout):
+            self.assertFalse(condition())
+            status.update(session_id="new", state="planning")
+            self.assertTrue(condition())
+
+        wash_demo.start_rinse(client, status, wait, "new")
+        client.call_async.assert_called_once()
+        client.remove_pending_request.assert_called_once_with(future)
+        future.result.assert_not_called()
+
+    def test_lost_request_retries_only_the_start(self):
+        client = Mock()
+        first, second = Mock(), Mock()
+        first.done.return_value = False
+        second.done.return_value = True
+        second.result.return_value.success = True
+        client.call_async.side_effect = [first, second]
+        wait = Mock(side_effect=[TimeoutError(), None])
+        wash_demo.start_rinse(client, {}, wait, "new")
+        self.assertEqual(client.call_async.call_count, 2)
+        client.remove_pending_request.assert_called_once_with(first)
+
+    def test_no_retry_after_rejection_or_terminal_status(self):
+        client = Mock()
+        client.call_async.return_value.result.return_value = SimpleNamespace(success=False, message="denied")
+        with self.assertRaisesRegex(RuntimeError, "denied"):
+            wash_demo.start_rinse(client, {}, Mock(), "new")
+        for state in ("running", "done", "stopped", "error"):
+            wash_demo.start_rinse(client, dict(session_id="new", state=state), Mock(), "new")
+        client.call_async.assert_called_once()
+
+    def test_missing_ack_has_bounded_retries(self):
+        client = Mock()
+        client.call_async.return_value.done.return_value = False
+        with self.assertRaisesRegex(TimeoutError, "/rinse/start"):
+            wash_demo.start_rinse(client, {}, Mock(side_effect=TimeoutError), "new")
+        self.assertEqual(client.call_async.call_count, 3)
+        self.assertEqual(client.remove_pending_request.call_count, 3)
+
+    def test_interrupt_only_the_current_simulator_before_launch(self):
+        for pid, marker, cmd in ((41, b"this", b"gz sim -r"), (42, b"other", b"gz sim -r"),
+                                 (43, b"this", b"sh\0-c\0ruby gz sim")):
+            folder = self.root / str(pid)
+            folder.mkdir()
+            (folder / "environ").write_bytes(b"PREENTEND_WASH_SCENE=" + marker + b"\0")
+            (folder / "cmdline").write_bytes(cmd)
+        process = Mock()
+        with patch.object(wash_demo.os, "kill") as kill:
+            wash_demo.stop_scene(process, {"PREENTEND_WASH_SCENE": "this"}, self.root)
+        kill.assert_called_once_with(41, signal.SIGINT)
+        process.send_signal.assert_not_called()
+        process.wait.assert_called_once_with(timeout=12.)

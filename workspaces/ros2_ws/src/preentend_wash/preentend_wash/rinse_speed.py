@@ -65,6 +65,27 @@ class ControllerSpeed:
             self.node.destroy_publisher(publisher)
 
 
+SIDE_MODES = {
+    "david_v1": "Непрерывное движение v1 — Давид",
+    "egor_v1": "Прерывное движение v1 — Егор",
+    "egor_v2": "Непрерывное движение v2 — Егор",
+}
+DEFAULT_SIDE_MODE = "egor_v1"
+
+
+def side_mode_control(initial):
+    from PyQt5.QtWidgets import QComboBox
+
+    control = QComboBox()
+    control.setObjectName("side_mode")
+    for mode, label in SIDE_MODES.items():
+        control.addItem(label, mode)
+    control.setCurrentIndex(control.findData(initial))
+    control.setToolTip("Давид v1 — только цельный проход. Егор v1 — разрешены переходы без воды. "
+                       "Егор v2 — адаптивный поворот форсунок до 38°, затем запасной режим Егор v1.")
+    return control
+
+
 def speed_control(node, initial):
     from PyQt5.QtWidgets import QSpinBox
 

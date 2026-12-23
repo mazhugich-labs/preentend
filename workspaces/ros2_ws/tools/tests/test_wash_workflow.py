@@ -82,6 +82,8 @@ class FreshSceneTest(unittest.TestCase):
 
         workflow = Mock(cancel=Event())
         workflow.args.speed_percent = 100
+        workflow.args.side_mode = "egor_v1"
+        workflow.args.snake = True
         workflow.scene.poll.return_value = None
         workflow.run.return_value = 0
 
@@ -90,12 +92,19 @@ class FreshSceneTest(unittest.TestCase):
             panel, = app.topLevelWidgets()
             combo = panel.findChild(QComboBox)
             combo.setCurrentIndex(combo.findData("car_golf"))
+            option = panel.findChild(QComboBox, "side_mode")
+            self.assertEqual(option.currentData(), "egor_v1")
+            self.assertEqual([option.itemData(i) for i in range(option.count())],
+                             ["david_v1", "egor_v1", "egor_v2"])
+            option.setCurrentIndex(option.findData("david_v1"))
             panel.findChild(QPushButton).click()
+            self.assertFalse(option.isEnabled())
 
         with patch.dict("os.environ", {"QT_QPA_PLATFORM": "offscreen"}):
             with patch.object(QApplication, "exec", click):
                 self.assertEqual(show_panel(workflow, {"prius": "Prius", "car_golf": "Golf"}, "prius"), 0)
         self.assertEqual(workflow.run.call_args.args[0], "car_golf")
+        self.assertEqual(workflow.args.side_mode, "david_v1")
 
     def test_exit_button_cancels_the_active_workflow(self):
         from threading import Event
@@ -107,6 +116,8 @@ class FreshSceneTest(unittest.TestCase):
 
         workflow = Mock(cancel=Event())
         workflow.args.speed_percent = 100
+        workflow.args.side_mode = "egor_v1"
+        workflow.args.snake = True
         workflow.scene.poll.return_value = None
         workflow.run.side_effect = lambda *_: 0 if workflow.cancel.wait(2.) else 1
         seen = []

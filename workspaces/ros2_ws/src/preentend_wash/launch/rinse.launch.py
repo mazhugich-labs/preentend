@@ -9,6 +9,7 @@ from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
+from preentend_wash.rinse_speed import DEFAULT_SIDE_MODE, SIDE_MODES
 
 
 def generate_launch_description():
@@ -27,6 +28,7 @@ def generate_launch_description():
                 parameters=[{"use_sim_time": True}], condition=IfCondition(gui))
     session = Node(package="preentend_wash", executable="rinse_session", output="screen",
                    parameters=[{"prepared_dir": prepared, "use_sim_time": True, "gui": gui,
+                                "side_mode": ParameterValue(LaunchConfiguration("side_mode"), value_type=str),
                                 "mesh_file": ParameterValue(LaunchConfiguration("mesh_file"), value_type=str),
                                 "plan_file": ParameterValue(LaunchConfiguration("plan_file"), value_type=str),
                                 "motion_file": ParameterValue(LaunchConfiguration("motion_file"), value_type=str),
@@ -43,6 +45,7 @@ def generate_launch_description():
         DeclareLaunchArgument("speed_percent", default_value="100",
                               description="Initial drive speed as a percentage of the nominal motion"),
         DeclareLaunchArgument("motion_output", default_value=""),
+        DeclareLaunchArgument("side_mode", default_value=DEFAULT_SIDE_MODE, choices=list(SIDE_MODES)),
         RegisterEventHandler(OnProcessExit(target_action=session,
                                            on_exit=[EmitEvent(event=Shutdown(reason="Rinse session closed"))])),
         gazebo, moveit, rviz, session,

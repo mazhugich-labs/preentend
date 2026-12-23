@@ -35,7 +35,11 @@ def check_opposite_links(node, call):
     return matrix
 
 
-def install(node, prepared_dir, call, floor_z=0., padding=CAR_BUFFER_M):
+# Leave the Gazebo contact sensor at 15 cm and plan outside a larger hull.
+PLANNING_BUFFER_M = CAR_BUFFER_M + .05
+
+
+def install(node, prepared_dir, call, floor_z=0., padding=PLANNING_BUFFER_M):
     points = collision_points(prepared_dir)
     vertices, faces = envelope(points, padding)
     mesh = Mesh(vertices=[Point(x=x, y=y, z=z) for x, y, z in vertices],
@@ -72,3 +76,4 @@ def install(node, prepared_dir, call, floor_z=0., padding=CAR_BUFFER_M):
     client = node.create_client(ApplyPlanningScene, "/apply_planning_scene")
     if not call(node, client, req).success:
         raise RuntimeError("MoveIt rejected the padded scan mesh")
+    return envelope_halfspaces(points, padding + .02)[0]

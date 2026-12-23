@@ -13,14 +13,13 @@ import yaml
 from scipy import ndimage
 from scipy.spatial import cKDTree
 from control_msgs.action import FollowJointTrajectory
-from moveit_msgs.action import MoveGroup
+from moveit_msgs.action import ExecuteTrajectory
 from moveit_msgs.msg import (
-    Constraints,
-    JointConstraint,
     MoveItErrorCodes,
     PlanningSceneComponents,
 )
-from moveit_msgs.srv import GetPlanningScene
+from moveit_msgs.srv import GetPlanningScene, GetStateValidity
+from trajectory_msgs.msg import JointTrajectoryPoint
 from preentend_interfaces.srv import BuildVehicleModel
 from preentend_trajectory_planner.mesh_io import read_mesh
 from preentend_trajectory_planner.vehicle_preview import vehicle_marker, vehicle_preview_publisher
@@ -259,7 +258,8 @@ class ScanNode(Node):
         }
         self.model_preview = vehicle_preview_publisher(self)
 
-        self.move_client = ActionClient(self, MoveGroup, "/move_action")
+        self.move_client = ActionClient(self, ExecuteTrajectory, "/execute_trajectory")
+        self.valid_client = self.create_client(GetStateValidity, "/check_state_validity")
         self.controllers = {
             side: ActionClient(
                 self, FollowJointTrajectory, f"/{side}_arm_controller/follow_joint_trajectory"
@@ -419,62 +419,77 @@ class ScanNode(Node):
     def _joint_names(side):
         return [f"{side}_linear_axis_joint"] + [f"{side}_J{i}" for i in range(1, 7)]
 
-    def _move_goal(self, waypoints, speed_factor=1.0, fixed_joints=()):
-        goal = MoveGroup.Goal()
-        request = goal.request
-        request.group_name = "dual_arm_camera"
-        request.start_state.is_diff = True
-        request.num_planning_attempts = 5
-        request.allowed_planning_time = 10.0
-        request.max_velocity_scaling_factor = float(self.config["velocity_scaling"]) * speed_factor
-        request.max_acceleration_scaling_factor = float(self.config["acceleration_scaling"]) * speed_factor
-        constraints = Constraints()
-        for waypoint in waypoints:
-            for joint, position in zip(
-                self._joint_names(waypoint["robot"]), waypoint["joints"]
-            ):
-                item = JointConstraint()
-                item.joint_name = joint
-                item.position = float(position)
-                item.tolerance_above = 0.02
-                item.tolerance_below = 0.02
-                item.weight = 1.0
-                constraints.joint_constraints.append(item)
-        request.goal_constraints.append(constraints)
-        if fixed_joints:
-            path_constraints = Constraints()
-            for joint, position in fixed_joints:
-                item = JointConstraint()
-                item.joint_name = joint
-                item.position = float(position)
-                item.tolerance_above = 0.02
-                item.tolerance_below = 0.02
-                item.weight = 1.0
-                path_constraints.joint_constraints.append(item)
-            request.path_constraints = path_constraints
-        goal.planning_options.plan_only = False
-        goal.planning_options.planning_scene_diff.is_diff = True
-        goal.planning_options.planning_scene_diff.robot_state.is_diff = True
+    def _move_goal(self, waypoints, speed_factor=1.0):
+        # Both controllers follow one scalar profile, including during level changes.
+        names = [name for side in self.controllers for name in self._joint_names(side)]
+        start = np.concatenate([w["joints"] for w in self._home_waypoints()])
+        target = {w["robot"]: w["joints"] for w in waypoints}
+        delta = np.concatenate([target[side] for side in self.controllers]) - start
+        velocity = np.array([.4 if n.endswith("linear_axis_joint") else 1.5 for n in names])
+        velocity *= float(self.config["velocity_scaling"]) * speed_factor
+        acceleration = float(self.config["acceleration_scaling"]) * speed_factor
+        # Max slopes of the quintic blend are 1.875 and 5.774.
+        duration = max(.25, 1.875 * max(abs(delta) / velocity),
+                       np.sqrt(5.78 * max(abs(delta)) / acceleration))
+        goal = ExecuteTrajectory.Goal()
+        trajectory = goal.trajectory.joint_trajectory
+        trajectory.joint_names = names
+        for t in np.linspace(0., 1., int(np.ceil(duration / .04)) + 1):
+            blend = t**3 * (10. - 15.*t + 6.*t**2)
+            trajectory.points.append(JointTrajectoryPoint(
+                positions=(start + delta*blend).tolist(),
+                velocities=(delta * (30*t**2*(1-t)**2 / duration)).tolist(),
+                accelerations=(delta * (60*t*(1-t)*(1-2*t) / duration**2)).tolist(),
+                time_from_start=Duration(seconds=float(duration*t)).to_msg()))
 
+        # Validate the entire joint-space line, not just the camera stations.
+        spacing = np.array([.01 if n.endswith("linear_axis_joint") else .012 for n in names])
+        count = max(1, int(np.ceil(max(abs(delta) / spacing))))
+        for fraction in np.linspace(0., 1., count + 1):
+            if self._cancel.is_set():
+                raise InterruptedError("Сканирование остановлено")
+            request = GetStateValidity.Request()
+            request.robot_state.joint_state.name = names
+            request.robot_state.joint_state.position = (start + fraction * delta).tolist()
+            done = threading.Event()
+            future = self.valid_client.call_async(request)
+            future.add_done_callback(lambda _, event=done: event.set())
+            if not done.wait(5.):
+                raise TimeoutError("Нет ответа MoveIt при проверке пути сканирования")
+            response = future.result()
+            if not response.valid:
+                contacts = [(c.contact_body_1, c.contact_body_2) for c in response.contacts]
+                raise RuntimeError(f"Недопустимый путь сканирования на {fraction:.1%}: {contacts}")
         return goal
 
-    def _move_pair(self, waypoints, fixed_joints=()):
+    def _move_pair(self, waypoints):
         for attempt in range(2):
-            accepted = self._wait_future(
-                self.move_client.send_goal_async(
-                    self._move_goal(
-                        waypoints,
-                        speed_factor=1.0 if attempt == 0 else 0.5,
-                        fixed_joints=fixed_joints,
-                    )
-                ), 15.0
-            )
+            goal = self._move_goal(waypoints, speed_factor=1.0 if attempt == 0 else .5)
+            if self._cancel.is_set():
+                raise InterruptedError("Сканирование остановлено")
+            pending = self.move_client.send_goal_async(goal)
+            try:
+                accepted = self._wait_future(pending, 15.)
+            except (InterruptedError, TimeoutError):
+                # Stop can arrive before MoveIt returns the action handle.
+                def cancel_late(future):
+                    handle = future.result()
+                    if handle is not None and handle.accepted:
+                        handle.cancel_goal_async()
+                pending.add_done_callback(cancel_late)
+                raise
             if accepted is None or not accepted.accepted:
                 raise RuntimeError("MoveIt отклонил общую цель двух роботов")
             with self._state_lock:
+                if self._cancel.is_set():
+                    accepted.cancel_goal_async()
+                    raise InterruptedError("Сканирование остановлено")
                 self._goal_handle = accepted
             try:
                 result = self._wait_future(accepted.get_result_async(), 180.0)
+            except TimeoutError:
+                accepted.cancel_goal_async()
+                raise
             finally:
                 with self._state_lock:
                     self._goal_handle = None
@@ -589,7 +604,9 @@ class ScanNode(Node):
         try:
             self._set_state(phase="Ожидание MoveIt и контроллеров…")
             if not self.move_client.wait_for_server(timeout_sec=30.0):
-                raise RuntimeError("MoveIt /move_action недоступен")
+                raise RuntimeError("MoveIt /execute_trajectory недоступен")
+            if not self.valid_client.wait_for_service(timeout_sec=30.):
+                raise RuntimeError("MoveIt /check_state_validity недоступен")
             for side, controller in self.controllers.items():
                 if not controller.wait_for_server(timeout_sec=45.0):
                     raise RuntimeError(f"Контроллер {side}_arm_controller недоступен")
@@ -622,21 +639,10 @@ class ScanNode(Node):
                 "captures": [],
                 "status": "running",
             }
-            previous_pair = None
             for offset in range(0, len(route), 2):
                 if self._cancel.is_set():
                     raise InterruptedError("Сканирование остановлено")
                 pair = route[offset : offset + 2]
-                fixed_joints = []
-                if previous_pair is not None:
-                    for previous, current in zip(previous_pair, pair):
-                        for joint, previous_position, current_position in zip(
-                            self._joint_names(current["robot"]),
-                            previous["joints"],
-                            current["joints"],
-                        ):
-                            if abs(previous_position - current_position) < 1e-6:
-                                fixed_joints.append((joint, previous_position))
                 self._set_state(
                     phase=(
                         f"{offset // 2 + 1}/{len(route) // 2}: оба робота, "
@@ -644,8 +650,7 @@ class ScanNode(Node):
                         f"рельс {pair[0]['rail_position']:+.1f} м"
                     )
                 )
-                self._move_pair(pair, fixed_joints=fixed_joints)
-                previous_pair = pair
+                self._move_pair(pair)
                 time.sleep(float(self.config["settle_seconds"]))
                 for index, waypoint in enumerate(pair, start=offset + 1):
                     side = waypoint["robot"]

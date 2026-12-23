@@ -16,10 +16,12 @@ from moveit_msgs.srv import (GetCartesianPath, GetMotionPlan, GetPlanningScene, 
                              GetPositionFK, GetStateValidity)
 
 from .reference_data import write_json
+from .rinse_clearance import fit_wrap, flank_profile, high_wrap
 from .rinse_errors import RinseError
 from .rinse_kinematics import StrokeKinematics
 from .rinse_plan_view import read_plan
 from .rinse_reach import call
+from .rinse_speed import DEFAULT_SIDE_MODE, SIDE_MODES
 from .scan_collision import install
 from .wash_cell import TCP_OFFSET
 
@@ -200,6 +202,47 @@ def retime_working_snake(positions, times, velocities, accelerations, requested_
     return min((retained, requested), key=lambda timing: timing[-1])
 
 
+def side_profile(stroke, sign, lower, upper, yaw):
+    """Keep the spray centre fixed while turning towards the rail end."""
+    base = Rotation.from_quat(stroke.quaternions)
+    tcp = stroke.positions + base.apply(TCP_OFFSET)
+    # Start steering before the nominal 85 cm carriage offset runs out.
+    u = np.clip((tcp[:, 0] - upper + 1.05) / .52, 0., 1.)
+    turn = sign * yaw * u**2 * (3. - 2. * u)
+    rotation = Rotation.from_euler("z", turn, degrees=True) * base
+    xyz = tcp - rotation.apply(TCP_OFFSET)
+    rails = np.clip(xyz[:, 0] + .85, lower + .01, upper - .01)
+    return xyz, rotation, rails
+
+
+def side_sections(pair):
+    """Keep each end turn intact and allow a dry reconfiguration near mid-car."""
+    left, right = pair
+    if left.surface != "snake_side" or right.surface != left.surface or len(left.times) != len(right.times):
+        return
+    x = left.positions[:, 0] + Rotation.from_quat(left.quaternions).apply(TCP_OFFSET)[:, 0]
+    span = np.ptp(x)
+    if span < 1e-6:
+        return
+    center = (x.min() + x.max()) / 2
+    # Require a substantial excursion between crossings to ignore jitter.
+    cuts = [0]
+    for i in np.flatnonzero(np.diff(x >= center)):
+        cut = i if abs(x[i] - center) < abs(x[i+1] - center) else i+1
+        if cut > cuts[-1] and np.max(abs(x[cuts[-1]:cut] - center)) >= .2 * span:
+            cuts.append(cut)
+    if len(cuts) > 1 and np.max(abs(x[cuts[-1]:] - center)) < .2 * span:
+        cuts.pop()
+    if len(cuts) == 1:
+        return
+    cuts.append(len(x) - 1)
+    for start, end in zip(cuts, cuts[1:]):
+        # Share the boundary pose so no segment of the spray path is skipped.
+        section = slice(start, end + 1)
+        yield tuple(replace(s, times=s.times[section] - s.times[start],
+                            positions=s.positions[section], quaternions=s.quaternions[section]) for s in pair)
+
+
 def work_lanes(arms):
     lanes = [[stroke for stroke in arm.strokes if stroke.spray] for arm in arms]
     if not lanes[0] or [stroke.surface for stroke in lanes[0]] != [stroke.surface for stroke in lanes[1]]:
@@ -208,8 +251,14 @@ def work_lanes(arms):
 
 
 class Planner:
-    def __init__(self, node, speed_factor=1., transfer_speed_factor=5.):
+    def __init__(self, node, speed_factor=1., transfer_speed_factor=5., *, transfer_group="rinse_arms",
+                 side_mode=DEFAULT_SIDE_MODE, planes=None):
         self.node = node
+        if side_mode not in SIDE_MODES:
+            raise ValueError(f"Unknown side mode: {side_mode}")
+        self.side_mode = side_mode
+        self.planes = planes
+        self.transfer_group = transfer_group
         self.speed_factor = speed_factor
         self.transfer_speed_factor = transfer_speed_factor
         self.rng = np.random.default_rng(17)
@@ -313,12 +362,15 @@ class Planner:
             return path
         raise UnreachableStroke(side, stroke)
 
-    def track_snake(self, side, stroke, retry):
+    def arm_model(self, side):
         if not self.kinematics:
             config = MoveItConfigsBuilder("preentend", package_name="preentend_moveit_config").robot_description()
             description = config.to_moveit_configs().robot_description["robot_description"]
             self.kinematics = {arm: StrokeKinematics(description, f"{arm}_end_effector_link") for arm in ARMS}
-        model = self.kinematics[side]
+        return self.kinematics[side]
+
+    def track_snake(self, side, stroke, retry):
+        model = self.arm_model(side)
         for attempt in (retry, retry + 1):
             step = 1 if attempt % 2 == 0 else -1
             start_index = 0 if step == 1 else len(stroke.positions) - 1
@@ -535,7 +587,7 @@ class Planner:
                                         self.dry_velocity_scale, self.dry_velocity_scale)]
         planners = ("RRTConnect", "RRTstar") if retry % 2 == 0 else ("RRTstar", "RRTConnect")
         for planner in planners:
-            yield lambda planner=planner: [self.dry(names, target, planner=planner)]
+            yield lambda planner=planner: [self.dry(names, target, self.transfer_group, planner)]
         yield lambda: [self.dry(arm_names, q[0], group) for (arm_names, _, q), group
                        in zip(wet, ARM_GROUPS, strict=True)]
 
@@ -625,7 +677,17 @@ class Planner:
         try:
             self.connect(wet, connection, retry)
         except RuntimeError as error:
-            raise DryConnectionError(connection, error) from error
+            if connection != "transfer":
+                raise DryConnectionError(connection, error) from error
+            # Reconfigure in the known starting pose if the direct transfer is blocked.
+            start = self.seed_state.joint_state
+            home = dict(zip(start.name, start.position))
+            via = [(names, None, [[home[n] for n in names]]) for names, _, _ in wet]
+            try:
+                self.connect(via, connection, retry)
+                self.connect(wet, connection, retry + 1)
+            except RuntimeError as via_error:
+                raise DryConnectionError(connection, via_error) from via_error
         self.combine_wet(wet, surface, minimum)
 
     def run(self, arms, progress=None):
@@ -638,9 +700,105 @@ class Planner:
                 progress(index, len(lanes[0]), pair[0].surface)
         self.return_home(home, sides)
 
+    def rail_path(self, side, stroke, scale, yaw, pitch):
+        model = self.arm_model(side)
+        sign = 1. if side == "left" else -1.
+        if stroke.surface == "snake_wrap":
+            xyz = stroke.positions
+            rotation = Rotation.from_quat(stroke.quaternions)
+            wrist = xyz - rotation.apply([.075, 0., 0.])
+            if pitch is not None:
+                scale = 1. - .20 * np.clip((sign*wrist[:, 1] - .75)/.25, 0., 1.)
+            rails = np.clip(scale * wrist[:, 0], model.lower[0] + .02, model.upper[0] - .02)
+            direction = sign * np.sign(xyz[0, 0])
+            seed = [rails[0], -sign*1.55, .8, -.4, 1.55*direction, -1.55, -1.2*direction]
+        else:
+            if pitch is None:
+                xyz, rotation, rails = side_profile(stroke, sign, model.lower[0], model.upper[0], yaw)
+            else:
+                if isinstance(pitch, tuple):
+                    # The two wrists can need different tilt near the upper rail end.
+                    pitch, boost = pitch[0 if sign > 0 else 1]
+                    x, _, z = stroke.positions.T
+                    pitch += boost * np.clip((z - 1.15)/.35, 0., 1.) * np.clip((x - .8)/.7, 0., 1.)
+                xyz, rotation = flank_profile(stroke, sign, yaw, pitch, wide=yaw >= 38.,
+                                               extra_clearance=scale > 1.)
+                rails = np.clip(xyz[:, 0] + .85*scale, model.lower[0] + .01, model.upper[0] - .01)
+            seed = [rails[0], -2.7*sign, -.6, -.9, -1.55*sign, -1., -1.3*sign]
+        joints = model.track_fixed_rail(xyz, rotation.as_matrix(), np.array(seed), rails, self.checkpoint)
+        if joints is None or not self.working_states_valid(side, model.names, joints):
+            return None
+        return model.names, (stroke.times - stroke.times[0]) / self.speed_factor, joints
+
+    def continuous_sides(self, pair, sides, *, high=False):
+        surface = pair[0].surface
+        wrap = surface == "snake_wrap"
+        profiles = ([(scale, 0., None) for scale in (1., .85, .75)] if wrap else
+                    [(1., yaw, None) for yaw in (0., 10., 18., 22.)] +
+                    [(1., 0., 18.), (1., 12., 14.), (1., 24., 17.)])
+        if high:
+            profiles = [(1., 0., -18.)]
+        elif not wrap:
+            profiles.extend([(.95/.85, 24., 17.), (.95/.85, 32., 13.),
+                             (1., 38., 13.), (1., 38., 18.),
+                             (1., 38., ((13., 0.), (18., 12.))),
+                             (1., 38., ((18., 12.), (13., 0.)))])
+        for scale, yaw, pitch in profiles:
+            wet = []
+            for side, stroke in zip(sides, pair, strict=True):
+                path = self.rail_path(side, stroke, scale, yaw, pitch)
+                if path is None:
+                    break
+                wet.append(path)
+            if len(wet) != 2:
+                continue
+            current, count = deepcopy(self.state), len(self.phases)
+            try:
+                if wrap:
+                    self.check_wet_endpoints(wet)
+                self.checked_pair(wet, "approach" if wrap else "transfer", surface, 0,
+                                  max(t[-1] for _, t, _ in wet))
+            except RuntimeError as error:
+                self.state = current
+                del self.phases[count:]
+                print(f"{surface} rail profile rejected: {error}", flush=True)
+                continue
+            print(f"{surface} continuous, scale={scale}, yaw={yaw}, pitch={pitch}", flush=True)
+            return True
+        return False
+
     def plan_pass(self, index, pair, sides, *, lowest=False):
+        original = pair
+        if pair[0].surface == "snake_wrap" and self.planes is not None:
+            pair = tuple(fit_wrap(stroke, self.planes) for stroke in pair)
+        if pair[0].surface in ("snake_wrap", "snake_side") and self.side_mode == "egor_v2":
+            if self.continuous_sides(pair, sides):
+                return
+            if pair[0].surface == "snake_wrap" and self.planes is not None:
+                high = tuple(fit_wrap(high_wrap(t, sign), self.planes)
+                             for t, sign in zip(original, (1., -1.), strict=True))
+                if self.continuous_sides(high, sides, high=True):
+                    return
+            print("Continuous rail profile unavailable, retrying standard planning", flush=True)
         try:
-            self.pair(index, pair, sides, lowest=lowest)
+            try:
+                self.pair(index, pair, sides, lowest=lowest)
+                return
+            except UnreachableStroke:
+                if self.side_mode == "david_v1":
+                    raise
+                sections = list(side_sections(pair))
+                if not sections:
+                    raise
+            print(f"Pass {index}: retrying side path in {len(sections)} paired sections", flush=True)
+            current, count = deepcopy(self.state), len(self.phases)
+            try:
+                for section in sections:
+                    self.pair(index, section, sides, lowest=lowest)
+            except RuntimeError:
+                self.state = current
+                del self.phases[count:]
+                raise
         except RuntimeError as error:
             raise PassPlanningError(index, pair, error) from error
 
@@ -683,8 +841,8 @@ def main():
     try:
         local_floor = data["settings"].get("floor_z_m")
         floor_z = 0. if local_floor is None else local_floor + data["vehicle_origin_m"][2]
-        install(node, args.prepared_dir, call, floor_z)
-        planner = Planner(node)
+        planes = install(node, args.prepared_dir, call, floor_z)
+        planner = Planner(node, planes=planes)
         planner.run(arms)
         write_json(args.output, dict(executable=False, joint_names=planner.names,
                                      phases=planner.phases))

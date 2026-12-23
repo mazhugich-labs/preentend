@@ -6,7 +6,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from preentend_wash.rinse_motion import (
-    PairCollision, PassPlanningError, Planner, UnreachableStroke, retime_pair, stroke_variants,
+    PairCollision, PassPlanningError, Planner, UnreachableStroke, retime_pair, side_profile, side_sections, stroke_variants,
 )
 from preentend_wash.rinse_plan_view import Stroke
 from preentend_wash.rinse_plan_view_node import defects, tube
@@ -15,9 +15,86 @@ from preentend_wash.wash_cell import TCP_OFFSET
 
 
 class RecoveryTest(unittest.TestCase):
+    def test_wrap_clears_the_whole_tool_and_preserves_end_times(self):
+        from preentend_wash.rinse_clearance import fit_wrap, tool_hull
+        stroke = Stroke("snake_wrap", True, np.arange(3.),
+                        np.zeros((3, 3)), np.tile(Rotation.identity().as_quat(), (3, 1)))
+        fitted = fit_wrap(stroke, np.array([[-1., 0., 0., -.1]]))
+        self.assertEqual(len(fitted.positions), 5)
+        self.assertLess(fitted.positions[:, 0].max() + tool_hull()[:, 0].max(), -.1)
+        np.testing.assert_array_equal(fitted.times[[0, -1]], [0., 2.])
+        self.assertFalse(stroke.positions.any())
+
+    def side_pair(self):
+        x = np.array([0., -1., -2., -1., 0., 1., 2., 1., 0., -1., -2.])
+        return tuple(Stroke("snake_side", True, np.arange(len(x)) + 15.,
+                            np.column_stack((x, np.full_like(x, sign), np.zeros_like(x))),
+                            np.tile(Rotation.identity().as_quat(), (len(x), 1))) for sign in (1., -1.))
+
+    def test_sections_cover_both_sides_without_skipping_turns(self):
+        pair = self.side_pair()
+        sections = list(side_sections(pair))
+        self.assertEqual(len(sections), 3)
+        for side, original in enumerate(pair):
+            parts = [section[side] for section in sections]
+            for a, b in zip(parts, parts[1:]):
+                np.testing.assert_array_equal(a.positions[-1], b.positions[0])
+            np.testing.assert_array_equal(np.vstack([parts[0].positions, *[s.positions[1:] for s in parts[1:]]]),
+                                          original.positions)
+            self.assertTrue(all(s.times[0] == 0. for s in parts))
+            self.assertEqual(sum(s.times[-1] for s in parts), original.times[-1] - original.times[0])
+
+    def test_steering_preserves_tcp_and_limits_rail(self):
+        for sign, stroke in zip((1, -1), self.side_pair()):
+            xyz, rotation, rails = side_profile(stroke, sign, -2.77, 2.77, 18.)
+            np.testing.assert_allclose(xyz + rotation.apply(TCP_OFFSET), stroke.positions + TCP_OFFSET)
+            self.assertAlmostEqual(np.max(abs(rails)), 2.76)
+            self.assertAlmostEqual(rotation.as_rotvec()[6, 2], sign * np.deg2rad(18.))
+
+    def test_optional_mode_falls_back_only_if_needed(self):
+        planner = Planner.__new__(Planner)
+        planner.side_mode = "egor_v2"
+        planner.continuous_sides = Mock(side_effect=[True, False])
+        planner.pair = Mock()
+        pair = self.side_pair()
+        planner.plan_pass(2, pair, ("left", "right"))
+        planner.pair.assert_not_called()
+        planner.plan_pass(2, pair, ("left", "right"))
+        planner.pair.assert_called_once()
+
+    def test_david_v1_does_not_split_or_steer(self):
+        pair = self.side_pair()
+        planner = Planner.__new__(Planner)
+        planner.side_mode = "david_v1"
+        planner.continuous_sides = Mock()
+        planner.pair = Mock(side_effect=UnreachableStroke("left", pair[0]))
+        with self.assertRaises(PassPlanningError):
+            planner.plan_pass(2, pair, ("left", "right"))
+        planner.pair.assert_called_once()
+        planner.continuous_sides.assert_not_called()
+
+    def test_partial_side_recovery_rolls_back_both_arms(self):
+        pair = self.side_pair()
+        planner = Planner.__new__(Planner)
+        planner.phases, planner.state = ["wrap"], [0., 0.]
+        planner.side_mode = "egor_v1"
+        def attempt(index, strokes, sides, **kwargs):
+            if strokes is pair or len(planner.phases) > 1:
+                raise UnreachableStroke("left", strokes[0])
+            planner.phases.extend(["transfer", "snake_side"])
+            planner.state[:] = [1., 1.]
+        planner.pair = Mock(side_effect=attempt)
+        with self.assertRaises(PassPlanningError):
+            planner.plan_pass(2, pair, ("left", "right"))
+        self.assertEqual(planner.pair.call_count, 3)
+        self.assertEqual(planner.phases, ["wrap"])
+        self.assertEqual(planner.state, [0., 0.])
+
     def test_two_snakes_only_connect_dry_at_the_group_boundary(self):
         planner = Planner.__new__(Planner)
         planner.names = []
+        planner.planes = None
+        planner.side_mode = "egor_v1"
         planner.state = SimpleNamespace(joint_state=SimpleNamespace(position=[]))
         planner.speed_factor = 1.
         path = (["joint"], np.array([0., 1.]), np.array([[0.], [1.]]))

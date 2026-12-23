@@ -18,7 +18,8 @@ from sensor_msgs.msg import JointState
 from shape_msgs.msg import SolidPrimitive
 from std_srvs.srv import Trigger
 
-from preentend_wash.rinse_speed import speed_control
+from preentend_trajectory_planner.scan_envelope import CAR_BUFFER_M
+from preentend_wash.rinse_speed import side_mode_control, speed_control
 from preentend_wash.rinse_world import (
     car_catalog, read_car, split_car, write_model, write_safety_model, write_wall_models,
 )
@@ -40,7 +41,7 @@ def scan_collision(guard):
     model_xyz = [float(value) for value in guard.findtext("pose", "0 0 0 0 0 0").split()[:3]]
     box_xyz = [float(value) for value in collision.findtext("pose", "0 0 0 0 0 0").split()[:3]]
     xyz = Point(**dict(zip(("x", "y", "z"), (a + b for a, b in zip(model_xyz, box_xyz, strict=True)))))
-    box = SolidPrimitive(type=SolidPrimitive.BOX, dimensions=size)
+    box = SolidPrimitive(type=SolidPrimitive.BOX, dimensions=[v + 2 * (CAR_BUFFER_M + .05) for v in size])
     pose = Pose(position=xyz)
     pose.orientation.w = 1.
     obj = CollisionObject(id="car", operation=CollisionObject.ADD, primitives=[box], primitive_poses=[pose])
@@ -88,6 +89,8 @@ def managed_command(command):
 def rinse_session(folder, plan, args):
     return managed_command(["ros2", "run", "preentend_wash", "rinse_session", "--ros-args",
                             "-p", f"prepared_dir:={folder}", "-p", f"plan_file:={plan}",
+                            "-p", "transfer_group:=dual_arm_camera",
+                            "-p", f"side_mode:={args.side_mode}",
                             "-p", "use_sim_time:=true", "-p", f"gui:={args.gui}", "-p", "panel:=false",
                             "-p", f"speed_percent:={args.speed_percent}"])
 
@@ -230,7 +233,9 @@ def show_panel(workflow, cars, initial):
     from PyQt5.QtCore import QTimer
     from PyQt5.QtWidgets import QApplication, QComboBox, QLabel, QPushButton, QVBoxLayout, QWidget
 
-    app = QApplication([])
+    from PyQt5 import sip
+
+    app = QApplication.instance() or QApplication([])
     panel = QWidget()
     panel.setWindowTitle("Роботизированная мойка")
     panel.setMinimumWidth(420)
@@ -244,7 +249,9 @@ def show_panel(workflow, cars, initial):
     status = QLabel("Выберите автомобиль")
     status.setWordWrap(True)
     speed, speed_publisher = speed_control(workflow.node, workflow.args.speed_percent)
-    for widget in (QLabel("Автомобиль"), select, speed, start, status, exit_button):
+    mode = side_mode_control(workflow.args.side_mode)
+    mode.setVisible(bool(workflow.args.snake))
+    for widget in (QLabel("Автомобиль"), select, speed, mode, start, status, exit_button):
         layout.addWidget(widget)
     updates = Queue()
     worker = None
@@ -263,6 +270,8 @@ def show_panel(workflow, cars, initial):
     def begin():
         nonlocal worker
         select.setEnabled(False)
+        workflow.args.side_mode = mode.currentData()
+        mode.setEnabled(False)
         start.setEnabled(False)
         worker = Thread(target=cycle, args=(select.currentData(),))
         worker.start()
@@ -286,6 +295,7 @@ def show_panel(workflow, cars, initial):
     try:
         app.exec()
     finally:
+        sip.delete(panel)
         workflow.cancel.set()
         if worker:
             worker.join()

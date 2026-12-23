@@ -86,6 +86,32 @@ class StrokeKinematics:
             positions = np.clip(positions + correction, self.lower, self.upper)
         return None
 
+    def track_fixed_rail(self, points, attitudes, initial, rails, checkpoint):
+        """Solve the six rotary joints along a prescribed carriage profile."""
+        q = initial.copy()
+        path = []
+        for target, attitude, rail in zip(points, attitudes, rails, strict=True):
+            checkpoint()
+            q[0] = rail
+            for _ in range(25):
+                xyz, orientation, jacobian = self.evaluate(q)
+                error = np.r_[target - xyz, Rotation.from_matrix(attitude @ orientation.T).as_rotvec()]
+                if np.linalg.norm(error) < 1e-5:
+                    break
+                try:
+                    delta = np.linalg.solve(jacobian[:, 1:], error)
+                except np.linalg.LinAlgError:
+                    return None
+                q[1:] += delta / max(1., np.max(abs(delta)) / .18)
+            else:
+                return None
+            if not np.all((q >= self.lower) & (q <= self.upper)):
+                return None
+            if path and np.max(abs(path[-1] - q)) > .25:
+                return None
+            path.append(q.copy())
+        return np.asarray(path)
+
     def track(self, points, quaternions, initial, rail_targets, checkpoint):
         positions = initial
         path = []
