@@ -3,3 +3,4 @@ build/
 install/
 log/
 workspaces/ros2_ws/scans/
+workspaces/ros2_ws/cars/

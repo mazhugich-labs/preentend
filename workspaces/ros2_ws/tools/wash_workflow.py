@@ -1,6 +1,7 @@
 """One-scene scan and wash orchestration for the desktop and headless launcher."""
 from contextlib import contextmanager
 import json
+import math
 import os
 from pathlib import Path
 from queue import Empty, Queue
@@ -20,6 +21,9 @@ from std_srvs.srv import Trigger
 
 from preentend_trajectory_planner.scan_envelope import CAR_BUFFER_M
 from preentend_wash.rinse_speed import side_mode_control, speed_control
+from preentend_wash.vehicle_placement import (
+    VehiclePlacement, collision_box, default_placement, fits_scan,
+)
 from preentend_wash.rinse_world import (
     car_catalog, read_car, split_car, write_model, write_safety_model, write_wall_models,
 )
@@ -36,14 +40,11 @@ def assets():
 
 
 def scan_collision(guard):
-    collision = guard.find("link/collision")
-    size = [float(value) for value in collision.findtext("geometry/box/size").split()]
-    model_xyz = [float(value) for value in guard.findtext("pose", "0 0 0 0 0 0").split()[:3]]
-    box_xyz = [float(value) for value in collision.findtext("pose", "0 0 0 0 0 0").split()[:3]]
-    xyz = Point(**dict(zip(("x", "y", "z"), (a + b for a, b in zip(model_xyz, box_xyz, strict=True)))))
+    size, center, quaternion = collision_box(guard)
     box = SolidPrimitive(type=SolidPrimitive.BOX, dimensions=[v + 2 * (CAR_BUFFER_M + .05) for v in size])
-    pose = Pose(position=xyz)
-    pose.orientation.w = 1.
+    pose = Pose(position=Point(**dict(zip(("x", "y", "z"), center, strict=True))))
+    for axis, value in zip(("x", "y", "z", "w"), quaternion, strict=True):
+        setattr(pose.orientation, axis, value)
     obj = CollisionObject(id="car", operation=CollisionObject.ADD, primitives=[box], primitive_poses=[pose])
     obj.header.frame_id = "world"
     obj.pose.orientation.w = 1.
@@ -200,11 +201,16 @@ class Workflow:
             if check and process.returncode:
                 raise subprocess.CalledProcessError(process.returncode, command)
 
-    def run(self, vehicle, report):
+    def run(self, vehicle, report, placement=None):
         source, models = assets()
+        car = read_car(source, models, vehicle, placement)
+        if placement is None:
+            placement = default_placement(car)
+        if not fits_scan(car):
+            raise ValueError("Автомобиль выходит за границы области сканирования")
         with TemporaryDirectory(prefix="wash_vehicle_") as temporary:
             directory = Path(temporary)
-            car, guard = split_car(read_car(source, models, vehicle))
+            car, guard = split_car(car)
             report(f"Добавление автомобиля {vehicle}…")
             self.spawn(write_model(car, directory / "car.sdf"))
             self.spawn(write_model(guard, directory / "scan_guard.sdf"))
@@ -217,7 +223,7 @@ class Workflow:
             idle_cameras()
             manifest = folder / "manifest.json"
             data = json.loads(manifest.read_text())
-            manifest.write_text(json.dumps({**data, "vehicle": vehicle}, ensure_ascii=False, indent=2))
+            manifest.write_text(json.dumps({**data, "vehicle": vehicle, "placement": placement.as_dict()}, ensure_ascii=False, indent=2))
             print(f"Скан: {folder}", flush=True)
             report("Построение маршрута по 3D-модели…")
             plan = self.prepare(folder, self.args.regenerate, snake=self.args.snake, run_command=self.run_planner)
@@ -231,7 +237,11 @@ class Workflow:
 
 def show_panel(workflow, cars, initial):
     from PyQt5.QtCore import QTimer
-    from PyQt5.QtWidgets import QApplication, QComboBox, QLabel, QPushButton, QVBoxLayout, QWidget
+    from PyQt5.QtWidgets import (QApplication, QComboBox, QLabel, QMessageBox, QPushButton,
+                                 QVBoxLayout, QWidget)
+    from preentend_wash.placement import Placement, import_car
+    from preentend_wash.vehicle_placement import CARS
+    from PyQt5.QtWidgets import QFileDialog, QInputDialog
 
     from PyQt5 import sip
 
@@ -244,6 +254,8 @@ def show_panel(workflow, cars, initial):
     for model, label in cars.items():
         select.addItem(label, model)
     select.setCurrentIndex(select.findData(initial))
+    placement = Placement()
+    upload = QPushButton("Импорт STL / OBJ…")
     start = QPushButton("Старт")
     exit_button = QPushButton("Выход")
     status = QLabel("Выберите автомобиль")
@@ -251,16 +263,43 @@ def show_panel(workflow, cars, initial):
     speed, speed_publisher = speed_control(workflow.node, workflow.args.speed_percent)
     mode = side_mode_control(workflow.args.side_mode)
     mode.setVisible(bool(workflow.args.snake))
-    for widget in (QLabel("Автомобиль"), select, speed, mode, start, status, exit_button):
+    for widget in (QLabel("Автомобиль"), select, upload, placement, speed, mode, start, status, exit_button):
         layout.addWidget(widget)
     updates = Queue()
     worker = None
     outcome = 0
 
-    def cycle(model):
+    def selected_car():
+        return read_car(*assets(), select.currentData())
+
+    def update_placement():
+        car = selected_car()
+        size, _, _ = collision_box(car)
+        pose = default_placement(car)
+        placement.select_size(size, (pose.x, pose.y, pose.yaw))
+
+    def import_model():
+        path, _ = QFileDialog.getOpenFileName(panel, "Импорт автомобиля (Z вверх)", str(CARS.parent),
+                                               "Vehicle meshes (*.stl *.STL *.obj *.OBJ)")
+        if not path:
+            return
+        units, ok = QInputDialog.getItem(panel, "Единицы модели", "Исходные единицы",
+                                         ["метры", "сантиметры", "миллиметры"], 0, False)
+        if not ok:
+            return
+        try:
+            name = import_car(Path(path), {"метры": 1., "сантиметры": .01, "миллиметры": .001}[units])
+            if select.findData(name) < 0:
+                select.addItem(name, name)
+            select.setCurrentIndex(select.findData(name))
+            update_placement()
+        except (OSError, ValueError, ImportError) as error:
+            QMessageBox.warning(panel, "Ошибка импорта", str(error))
+
+    def cycle(model, pose):
         nonlocal outcome
         try:
-            outcome = workflow.run(model, updates.put)
+            outcome = workflow.run(model, updates.put, pose)
         except Cancelled:
             pass
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
@@ -269,11 +308,18 @@ def show_panel(workflow, cars, initial):
 
     def begin():
         nonlocal worker
+        x, y, angle = placement.pose()
+        pose = VehiclePlacement(x, y, math.radians(angle), placement.factor.value())
+        if not fits_scan(read_car(*assets(), select.currentData(), pose)):
+            QMessageBox.warning(panel, "Размещение", "Автомобиль выходит за границы области сканирования.")
+            return
         select.setEnabled(False)
+        upload.setEnabled(False)
+        placement.setEnabled(False)
         workflow.args.side_mode = mode.currentData()
         mode.setEnabled(False)
         start.setEnabled(False)
-        worker = Thread(target=cycle, args=(select.currentData(),))
+        worker = Thread(target=cycle, args=(select.currentData(), pose))
         worker.start()
 
     def refresh():
@@ -286,6 +332,9 @@ def show_panel(workflow, cars, initial):
             start.setEnabled(False)
             status.setText("Симуляция завершилась")
 
+    select.currentIndexChanged.connect(update_placement)
+    upload.clicked.connect(import_model)
+    update_placement()
     start.clicked.connect(begin)
     exit_button.clicked.connect(panel.close)
     timer = QTimer(panel)
